@@ -308,6 +308,24 @@ describe("chat over HTTP", () => {
     expect(await (await send("POST", "/chat", { message: "hi" })).text()).toContain("GENIE_BUSY");
   });
 
+  it("reports when answers keep failing, and recovers with the next good one", async () => {
+    await new AttemptLimiter(pool, "genie-failures", 1, 1).reset("all");
+    const send = await request({ model: scriptedModel(new Error("down"), new Error("down"), { say: "Back." }) });
+    const health = async () => {
+      const res = await send("GET", "/genie/health");
+      return [res.status, ((await res.json()) as any).genie];
+    };
+    const say = async () => (await send("POST", "/chat", { message: "hi" })).text();
+    await say();
+    expect(await health()).toEqual([200, "ok"]); // One failure can be chance.
+    await say();
+    expect(await health()).toEqual([503, "failing"]);
+    expect(((await (await send("GET", "/chat")).json()) as any).failing).toBe(true);
+    expect(await say()).toContain("Back.");
+    expect(await health()).toEqual([200, "ok"]);
+    expect((await (await request())("GET", "/genie/health")).status).toBe(503);
+  });
+
   it("limits messages per user and per day, refuses bad input, and needs a login", async () => {
     const perUser = await request({ limiter: new AttemptLimiter(pool, "test", 1, 60) });
     await (await perUser("POST", "/chat", { message: "hi" })).text();

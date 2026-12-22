@@ -125,6 +125,7 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
     <section className="chat" aria-label="Chat with Genie">
       <div className="messages" role="log" aria-label="Conversation" aria-busy={busy} tabIndex={0}>
         {!saved.online && <p className="notice">Genie has no AI model connected yet, so chat is off. Ordering through MCP still works.</p>}
+        {saved.failing && messages.length === 0 && <p className="notice">Genie is having trouble answering right now. You can still add dishes below and order from your cart later.</p>}
         {messages.length === 0 && (
           <Start user={user} examples={EXAMPLES[user.diet]} cart={cart} onChange={onChange} onReview={review} onSay={(t) => void send(t)} />
         )}

@@ -15,6 +15,8 @@ export type StreamEvent =
 
 export interface SavedChat {
   online: boolean;
+  /** Recent messages got no answer, usually because the AI model is out of quota. */
+  failing: boolean;
   turns: { user: string; reply: Reply }[];
   pending: { confirmation_id: string; second_ask: boolean } | null;
 }

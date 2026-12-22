@@ -29,6 +29,12 @@ export class AttemptLimiter {
     return count <= this.max;
   }
 
+  /** Attempts so far in the current window, without adding one. */
+  async count(key: string): Promise<number> {
+    const { rows } = await this.db.query<{ count: number }>("select count from attempts where key = $1 and reset_at > now()", [this.#id(key)]);
+    return rows[0]?.count ?? 0;
+  }
+
   async reset(key: string): Promise<void> {
     await this.db.query("delete from attempts where key = $1", [this.#id(key)]);
   }

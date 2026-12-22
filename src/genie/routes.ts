@@ -38,10 +38,24 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
    */
   const turn = new AttemptLimiter(pool, "chat-turn", 1, MAX_STREAM_SECONDS);
 
+  /**
+   * Failed answers since the last good one. Counted from real messages, because asking the model just to
+   * see if it works would use up its quota.
+   */
+  const failures = new AttemptLimiter(pool, "genie-failures", Number.MAX_SAFE_INTEGER, 15 * 60);
+  const health = async (): Promise<"ok" | "failing" | "off"> => (!options.model ? "off" : (await failures.count("all")) >= 2 ? "failing" : "ok");
+  const record = (work: Promise<unknown>) => work.catch((err: Error) => console.error("could not record Genie's health:", err.message));
+
+  app.get("/genie/health", async (c) => {
+    const genie = await health();
+    return c.json({ genie }, genie === "ok" ? 200 : 503);
+  });
+
   app.get("/chat", user, async (c) => {
-    const { turns, pending } = await loadChat(pool, c.get("userId"));
+    const [{ turns, pending }, genie] = await Promise.all([loadChat(pool, c.get("userId")), health()]);
     return c.json({
-      online: options.model !== undefined,
+      online: genie !== "off",
+      failing: genie === "failing",
       turns: turns.map(({ user, reply }) => ({ user, reply })),
       pending: pending && { confirmation_id: pending.preview.confirmation_id, second_ask: pending.asked_again },
     });
@@ -78,6 +92,8 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
       try {
         // Keeps going if the browser disconnects, so the saved chat always matches the cart.
         const { usage } = await runTurn(options, userId, body.data, (event) => void send(event));
+        // A plain yes is answered by code and says nothing about the model.
+        if (usage.input_tokens > 0) await record(failures.reset("all"));
         await send({ type: "done", usage, ms: Math.round(performance.now() - started) } as { type: string });
       } catch (err) {
         const [error, message] =
@@ -88,6 +104,7 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
               : ["GENIE_FAILED", "Genie could not answer just now. Please try again."];
         if (error === "GENIE_BUSY") console.warn("genie is busy:", (err as Error).message);
         else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
+        if (error !== "GENIE_OFFLINE") await record(failures.take("all"));
         await send({ type: "error", error, message } as { type: string });
       } finally {
         await turn.reset(userId);
