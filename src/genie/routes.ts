@@ -6,6 +6,7 @@ import { AttemptLimiter } from "../attempt-limiter.ts";
 import { trackOrder } from "../commerce/orders.ts";
 import { fail, readBody } from "../http.ts";
 import { GenieOffline, runTurn, type GenieDeps } from "./agent.ts";
+import { isBusy } from "./model.ts";
 import { deleteChat, loadChat } from "./chat-store.ts";
 
 const chatSchema = z.strictObject({
@@ -63,10 +64,15 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
         const { usage } = await runTurn(options, userId, body.data, (event) => void send(event));
         await send({ type: "done", usage, ms: Math.round(performance.now() - started) } as { type: string });
       } catch (err) {
-        const offline = err instanceof GenieOffline;
-        if (!offline) console.error("genie turn failed:", err);
-        const message = offline ? "Genie is not connected to an AI model yet." : "Genie could not answer just now. Please try again.";
-        await send({ type: "error", error: offline ? "GENIE_OFFLINE" : "GENIE_FAILED", message } as { type: string });
+        const [error, message] =
+          err instanceof GenieOffline
+            ? ["GENIE_OFFLINE", "Genie is not connected to an AI model yet."]
+            : isBusy(err)
+              ? ["GENIE_BUSY", "Genie is very busy right now. Your cart is saved. Please try again in a minute."]
+              : ["GENIE_FAILED", "Genie could not answer just now. Please try again."];
+        if (error === "GENIE_BUSY") console.warn("genie is busy:", (err as Error).message);
+        else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
+        await send({ type: "error", error, message } as { type: string });
       } finally {
         busy.delete(userId);
       }

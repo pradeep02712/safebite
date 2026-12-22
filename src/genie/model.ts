@@ -1,5 +1,5 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { wrapLanguageModel, type LanguageModel } from "ai";
+import { APICallError, RetryError, wrapLanguageModel, type LanguageModel } from "ai";
 
 type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
 
@@ -27,6 +27,12 @@ export function withBackup(main: Model, backup: Model, startWithinMs = 10_000): 
       },
     },
   });
+}
+
+/** True when both models were overloaded or out of quota, so waiting a little will help. */
+export function isBusy(err: unknown): boolean {
+  const cause = RetryError.isInstance(err) ? err.lastError : err;
+  return APICallError.isInstance(cause) && (cause.statusCode === 429 || cause.statusCode === 503);
 }
 
 /** Genie's model from the environment, or undefined when there is no API key. */

@@ -1,4 +1,4 @@
-import type { LanguageModel } from "ai";
+import { APICallError, type LanguageModel } from "ai";
 import { afterAll, describe, expect, it } from "vitest";
 import { issueToken } from "../src/accounts/tokens.ts";
 import { AttemptLimiter } from "../src/attempt-limiter.ts";
@@ -203,6 +203,12 @@ describe("chat over HTTP", () => {
     const failed = await (await (await request({ model: scriptedModel(new Error("secret key 123")) }))("POST", "/chat", { message: "hi" })).text();
     expect(failed).toContain("GENIE_FAILED");
     expect(failed).not.toContain("secret");
+  });
+
+  it("says to wait when every model is out of quota", async () => {
+    const quota = new APICallError({ message: "quota", url: "x", requestBodyValues: {}, statusCode: 429, isRetryable: false });
+    const send = await request({ model: withBackup(scriptedModel(quota), scriptedModel(quota)) });
+    expect(await (await send("POST", "/chat", { message: "hi" })).text()).toContain("GENIE_BUSY");
   });
 
   it("limits messages per user and per day, refuses bad input, and needs a login", async () => {
