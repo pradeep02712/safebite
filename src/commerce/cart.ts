@@ -145,12 +145,17 @@ export function changeCart(pool: pg.Pool, userId: string, change: CartChange, fr
 
     const current = await readCart(db, shopper);
     if (current.restaurant && current.restaurant.restaurant_id !== dish.restaurant_id) {
+      // Not even with replace_cart: only a friend, or the host removing them, may drop what a friend picked.
+      if (current.items.some((i) => i.for) || friend) {
+        throw new CommerceError(
+          "DIFFERENT_RESTAURANT",
+          `This group order is from ${current.restaurant.name} (${current.restaurant.restaurant_id}), where dishes are already picked, so everything must come from there. Choose from its menu.`,
+        );
+      }
       if (!change.replace_cart) {
         throw new CommerceError(
           "DIFFERENT_RESTAURANT",
-          `The cart holds food from ${current.restaurant.name}, and an order can come from one restaurant only. ${
-            current.items.some((i) => i.for) ? "It includes dishes friends picked, which would be removed too. " : ""
-          }Ask the user before sending replace_cart: true.`,
+          `The cart holds food from ${current.restaurant.name}, and an order can come from one restaurant only. Ask the user before sending replace_cart: true.`,
         );
       }
       await db.query("delete from cart_items where user_id = $1", [userId]);

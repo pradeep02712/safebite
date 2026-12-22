@@ -115,6 +115,18 @@ describe("whose dish is whose", () => {
     expect((await viewCart(pool, h.id)).total).toBe(450);
   });
 
+  it("never drops a friend's dish by switching restaurants, even when an assistant asks for it", async () => {
+    const h = await host();
+    const asha = await join(h.code, "Asha");
+    await changeCart(pool, h.id, { dish_id: "D0001", quantity: 1 });
+    expect((await asha.add("T-VEG")).json.error).toBe("DIFFERENT_RESTAURANT");
+    // Only the host's own food is there, so the host may still switch.
+    await changeCart(pool, h.id, { dish_id: "T-VEG", quantity: 1, replace_cart: true });
+    await asha.add("T-JAIN");
+    await expect(changeCart(pool, h.id, { dish_id: "D0001", quantity: 1, replace_cart: true })).rejects.toMatchObject({ code: "DIFFERENT_RESTAURANT" });
+    expect((await viewCart(pool, h.id)).total).toBe(250);
+  });
+
   it("removes a friend's dishes and rules when the host removes them, or ends the group", async () => {
     const h = await host();
     const asha = await join(h.code, "Asha", "jain");
