@@ -167,7 +167,7 @@ function PreviewCard({ preview, active, secondAsk, onConfirm }: { preview: Previ
   return (
     <div className={`preview${active ? "" : " past"}`}>
       <strong>{cart.restaurant!.name}</strong>
-      <ul>{cart.items.map((i) => <li key={i.dish_id}><span>{i.quantity} × {i.name}</span><span>₹{i.line_total}</span></li>)}</ul>
+      <ul>{cart.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><span>{i.quantity} × {i.name}{i.for && <span className="small"> for {i.for}</span>}</span><span>₹{i.line_total}</span></li>)}</ul>
       <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
       <p className="small">About {cart.eta_minutes} minutes · {preview.address}</p>
       {cart.avoiding.length > 0 && <p className="safe">Checked: no {cart.avoiding.map((a) => a.replace("_", " ")).join(", no ")} listed</p>}

@@ -1,22 +1,24 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, type Cart, type Order, type User } from "./api.ts";
-import { fromUser, label, ProfileFields, toProfile } from "./ProfileFields.tsx";
-
-const STAGES = { PLACED: "Placed", ACCEPTED: "Accepted", PREPARING: "Preparing", OUT_FOR_DELIVERY: "On the way", DELIVERED: "Delivered" } as const;
+import { api, type Cart, type Group, type Order, type User } from "./api.ts";
+import { GroupCard } from "./GroupCard.tsx";
+import { describeRules, fromUser, ProfileFields, toProfile } from "./ProfileFields.tsx";
+import { STAGES } from "./stages.ts";
 
 interface Props {
   user: User;
   onUser: (user: User) => void;
   cart: Cart | undefined;
   order: Order | null;
+  group: Group | null;
   onChange: () => void;
 }
 
-export function SidePanel({ user, onUser, cart, order, onChange }: Props) {
+export function SidePanel({ user, onUser, cart, order, group, onChange }: Props) {
   return (
     <aside>
       {order && <Tracker key={order.order_id} initial={order} onChange={onChange} />}
       <CartCard cart={cart} onChange={onChange} />
+      <GroupCard group={group} onChange={onChange} />
       <ProfileCard user={user} onUser={onUser} onChange={onChange} />
       <ConnectCard />
     </aside>
@@ -59,10 +61,18 @@ function Tracker({ initial, onChange }: { initial: Order; onChange: () => void }
           {stages.map(([status, name], i) => <li key={status} className={i <= reached ? "reached" : ""} aria-current={i === reached ? "step" : undefined}>{name}</li>)}
         </ol>
       )}
+      {order.items.some((i) => i.for) && <p className="small">{split(order)}</p>}
       {order.can_cancel && <button className="quiet" onClick={cancel}>Cancel order</button>}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
+}
+
+/** Who owes what in a group order. */
+function split(order: Order): string {
+  const shares = new Map<string, number>();
+  for (const i of order.items) shares.set(i.for ?? "Shared", (shares.get(i.for ?? "Shared") ?? 0) + i.line_total);
+  return [...shares].map(([who, amount]) => `${who} ₹${amount}`).join(" · ");
 }
 
 function CartCard({ cart, onChange }: { cart: Cart | undefined; onChange: () => void }) {
@@ -81,13 +91,13 @@ function CartCard({ cart, onChange }: { cart: Cart | undefined; onChange: () => 
           <p className="small">{cart.restaurant!.name}</p>
           <ul className="cart">
             {cart.items.map((i) => (
-              <li key={i.dish_id}>
-                <span>{i.name}</span>
-                <span className="stepper">
+              <li key={`${i.dish_id} ${i.for}`}>
+                <span>{i.name}{i.for && <><br /><span className="small">for {i.for}</span></>}</span>
+                {i.for ? <span>{i.quantity}</span> : <span className="stepper">
                   <button aria-label={`One less ${i.name}`} onClick={() => set(i.dish_id, i.quantity - 1)}>−</button>
                   {i.quantity}
                   <button aria-label={`One more ${i.name}`} onClick={() => set(i.dish_id, i.quantity + 1)}>+</button>
-                </span>
+                </span>}
                 <span>₹{i.line_total}</span>
               </li>
             ))}
@@ -125,7 +135,7 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
     return (
       <section className="card">
         <h2>Your food rules</h2>
-        <p>{user.diet === "nonveg" ? "Eats everything" : user.diet === "veg" ? "Vegetarian" : user.diet === "jain" ? "Jain" : "Vegetarian + egg"}{user.allergens.length > 0 && <>, no {user.allergens.map(label).join(", no ")}</>}</p>
+        <p>{describeRules(user)}</p>
         <p className="small">{user.city}{user.budget !== null && ` · usually under ₹${user.budget}`}</p>
         <button className="quiet" onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Edit</button>
       </section>

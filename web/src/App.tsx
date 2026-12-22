@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, ApiError, type Cart, type Order, type SavedChat, type User } from "./api.ts";
+import { api, ApiError, type Cart, type Group, type Order, type SavedChat, type User } from "./api.ts";
 import { Chat } from "./Chat.tsx";
+import { Join } from "./Join.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { Welcome } from "./Welcome.tsx";
 
-export function App() {
+const joinCode = new URLSearchParams(location.search).get("join");
+
+export const App = () => (joinCode ? <Join code={joinCode} /> : <Main />);
+
+function Main() {
   // undefined while we find out whether someone is logged in
   const [user, setUser] = useState<User | null>();
   const [problem, setProblem] = useState("");
@@ -26,13 +31,19 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   const [saved, setSaved] = useState<SavedChat>();
   const [cart, setCart] = useState<Cart>();
   const [order, setOrder] = useState<Order | null>(null);
+  const [group, setGroup] = useState<Group | null>(null);
   const [problem, setProblem] = useState("");
 
   const refresh = useCallback(async () => {
     try {
-      const [cart, { orders }] = await Promise.all([api<Cart>("GET", "/cart"), api<{ orders: Order[] }>("GET", "/orders")]);
+      const [cart, { orders }, { group }] = await Promise.all([
+        api<Cart>("GET", "/cart"),
+        api<{ orders: Order[] }>("GET", "/orders"),
+        api<{ group: Group | null }>("GET", "/group"),
+      ]);
       setCart(cart);
       setOrder(orders[0] ?? null);
+      setGroup(group);
     } catch (err) {
       if ((err as ApiError).code === "NOT_LOGGED_IN") onUser(null);
       else setProblem((err as Error).message);
@@ -54,7 +65,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
       </header>
       {problem && <p className="notice" role="alert">{problem}</p>}
       <main>{saved ? <Chat saved={saved} user={user} onChange={refresh} /> : <p className="notice">Loading your chat…</p>}</main>
-      <SidePanel user={user} onUser={onUser} cart={cart} order={order} onChange={refresh} />
+      <SidePanel user={user} onUser={onUser} cart={cart} order={order} group={group} onChange={refresh} />
     </div>
   );
 }

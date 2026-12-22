@@ -94,6 +94,13 @@ article { display: grid; gap: 10px; }
 .stages .reached::before, .stages .reached::after { background: var(--green) !important; }
 .stages [aria-current] { font-weight: 700; }
 
+.actions { display: flex; gap: 8px; }
+.button { border-radius: 10px; border: 1px solid var(--line); padding: 9px 14px; color: inherit; text-decoration: none; }
+.friends, .dishes { display: grid; }
+.friends li, .dishes li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; }
+.friends li + li, .dishes li + li { border-top: 1px solid var(--line); }
+.join { max-width: 560px; margin: auto; padding: 20px 16px 40px; display: grid; gap: 18px; }
+
 @media (max-width: 860px) {
   .welcome { grid-template-columns: 1fr; gap: 28px; padding: 20px 16px; }
   .home { height: auto; display: block; }

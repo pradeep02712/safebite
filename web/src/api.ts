@@ -2,9 +2,10 @@ import type { User } from "../../src/accounts/users.ts";
 import type { Cart } from "../../src/commerce/cart.ts";
 import type { Order, Preview } from "../../src/commerce/orders.ts";
 import type { GenieEvent, Usage } from "../../src/genie/agent.ts";
+import type { Group, GroupDish, GroupView } from "../../src/groups/groups.ts";
 import type { Reply, ToolTrace } from "../../src/genie/chat-store.ts";
 
-export type { Cart, Order, Preview, Reply, ToolTrace, User };
+export type { Cart, Group, GroupDish, GroupView, Order, Preview, Reply, ToolTrace, User };
 
 export type StreamEvent =
   | GenieEvent
@@ -26,10 +27,14 @@ export class ApiError extends Error {
   }
 }
 
-async function send(method: string, path: string, body?: unknown): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, token?: string): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`/api${path}`, { method, ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+    res = await fetch(`/api${path}`, {
+      method,
+      headers: { ...(body !== undefined && { "Content-Type": "application/json" }), ...(token && { Authorization: `Bearer ${token}` }) },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
   } catch {
     throw new ApiError("OFFLINE", "Cannot reach SafeBite. Check your connection and try again.");
   }
@@ -38,8 +43,9 @@ async function send(method: string, path: string, body?: unknown): Promise<Respo
   throw new ApiError(problem.error ?? "UNKNOWN", problem.message ?? "Something went wrong. Please try again.");
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await send(method, path, body);
+/** `token` is for friends in a group order. Everyone else is known by their login cookie. */
+export async function api<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+  const res = await send(method, path, body, token);
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 
