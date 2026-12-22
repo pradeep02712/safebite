@@ -5,6 +5,9 @@ import type { Order, Preview } from "../commerce/orders.ts";
 const HINGLISH = /[\u0900-\u097F]|\b(hai|haan|nahi|nahin|chahiye|mujhe|kuch|karo|kardo|kar do|bhai|yaar|khana|bhook|mangwa|mangao|aur|wala|wali|ke andar|theek|accha|acha|kya|bina|teekha)\b/i;
 export const isHinglish = (text: string): boolean => HINGLISH.test(text);
 
+/** How the sentence that reads out an order begins. The web app shows a bill instead of repeating it on screen. */
+export const ORDER_OPENING = /(?:Here is your|Aapka) order: /;
+
 export function askToConfirm(preview: Preview, hinglish: boolean): string {
   const { cart, address } = preview;
   const items = cart.items.map((i) => `${i.quantity} × ${i.name}${i.for ? (hinglish ? ` ${i.for} ke liye` : ` for ${i.for}`) : ""} (₹${i.line_total})`).join(", ");

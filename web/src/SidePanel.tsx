@@ -1,74 +1,87 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Cart, type Group, type Order, type User } from "./api.ts";
 import { DishName } from "./Bill.tsx";
 import { GroupCard } from "./GroupCard.tsx";
 import { describeRules, DietField, fromUser, markFor, PlaceFields, Thali, toProfile, type ProfileForm } from "./ProfileFields.tsx";
 import { Mark } from "./marks.tsx";
-import { STAGES } from "./stages.ts";
+import { isFinished, STAGES } from "./stages.ts";
+import { ConfirmButton, Problem, Skeleton, Stepper } from "./ui.tsx";
 
 interface Props {
+  /** Whether the sheet is showing. Matters on small screens only. */
+  open: boolean;
+  onClose: () => void;
+  problem: string;
   user: User;
   onUser: (user: User) => void;
+  /** Undefined until it has loaded. */
   cart: Cart | undefined;
   order: Order | null;
   group: Group | null;
-  onChange: () => void;
+  onChange: () => Promise<void>;
+  onLogOut: () => void;
 }
 
-export function SidePanel({ user, onUser, cart, order, group, onChange }: Props) {
+export function SidePanel({ open, onClose, problem, user, onUser, cart, order, group, onChange, onLogOut }: Props) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) closeButton.current?.focus();
+  }, [open]);
+  const live = order && !isFinished(order.status);
   return (
-    <aside>
-      {order && <Tracker key={order.order_id} initial={order} onChange={onChange} />}
-      <CartCard cart={cart} onChange={onChange} />
+    <aside id="panel" className={open ? "open" : ""} aria-label="Your order and settings">
+      <button ref={closeButton} className="close" onClick={onClose}>Back to chat</button>
+      {problem && <Problem message={problem} retry={() => void onChange()} />}
+      {!cart ? <section className="bill"><Skeleton lines={3} label="Loading your cart" /></section> : (
+        <>
+          {live && <Tracker order={order} onChange={onChange} />}
+          {(cart.items.length > 0 || !live) && <CartCard cart={cart} onChange={onChange} />}
+          {order && !live && <LastOrder order={order} />}
+        </>
+      )}
       <GroupCard group={group} onChange={onChange} />
       <ProfileCard user={user} onUser={onUser} onChange={onChange} />
       <ConnectCard />
+      <button className="link log-out" onClick={onLogOut}>Log out</button>
     </aside>
   );
 }
 
-function Tracker({ initial, onChange }: { initial: Order; onChange: () => void }) {
-  const [order, setOrder] = useState(initial);
+const time = (at: string) => new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+function Tracker({ order, onChange }: { order: Order; onChange: () => void }) {
   const [error, setError] = useState("");
-
-  // The chat may have cancelled the order.
-  useEffect(() => setOrder(initial), [initial]);
-  useEffect(() => {
-    if (initial.status === "DELIVERED" || initial.status === "CANCELLED") return;
-    const events = new EventSource(`/api/orders/${initial.order_id}/events`);
-    events.addEventListener("order", (e) => {
-      const next = JSON.parse(e.data) as Order;
-      setOrder(next);
-      // Otherwise the browser would reconnect after the server finishes.
-      if (next.status === "DELIVERED" || next.status === "CANCELLED") events.close();
-    });
-    return () => events.close();
-  }, [initial.order_id, initial.status]);
-
   const cancel = () => {
     setError("");
-    api<Order>("POST", `/orders/${order.order_id}/cancel`).then((o) => { setOrder(o); onChange(); }, (err: Error) => setError(err.message));
+    api<Order>("POST", `/orders/${order.order_id}/cancel`).then(onChange, (err: Error) => setError(err.message));
   };
   const stages = Object.entries(STAGES);
   const reached = stages.findIndex(([s]) => s === order.status);
 
   return (
-    <section className="bill">
-      <h2>{order.restaurant.name}</h2>
-      <p className="small">₹{order.total}, order {order.order_id}</p>
-      {order.status === "CANCELLED" ? (
-        <p className="refused">Cancelled</p>
-      ) : (
-        <ol className="stages" aria-live="polite">
-          {stages.map(([status, name], i) => <li key={status} className={i <= reached ? "reached" : ""} aria-current={i === reached ? "step" : undefined}>{name}</li>)}
-        </ol>
-      )}
+    <section className="bill" aria-labelledby="tracking">
+      <h2 id="tracking">{order.restaurant.name}</h2>
+      <ol className="stages">
+        {stages.map(([status, name], i) => (
+          <li key={status} className={i <= reached ? "reached" : ""} aria-current={i === reached ? "step" : undefined}>
+            {name}{i <= reached && <time>{time(order.timeline.find((t) => t.status === status)!.at)}</time>}
+          </li>
+        ))}
+      </ol>
+      <p className="sr-only" role="status">Your order is now: {STAGES[order.status as keyof typeof STAGES]}</p>
+      <ul className="lines">{order.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><DishName item={i} count /><span>₹{i.line_total}</span></li>)}</ul>
+      <p className="total"><span>Total</span><span>₹{order.total}</span></p>
       {order.items.some((i) => i.for) && <p className="small">{split(order)}</p>}
-      {order.can_cancel && <button className="quiet" onClick={cancel}>Cancel order</button>}
+      <p className="small">Order {order.order_id}</p>
+      {order.can_cancel && <ConfirmButton label="Cancel order" question="Cancel this order?" yes="Yes, cancel it" onConfirm={cancel} />}
       {error && <p className="error" role="alert">{error}</p>}
     </section>
   );
 }
+
+const LastOrder = ({ order }: { order: Order }) => (
+  <p className="small">Last order: {order.restaurant.name}, ₹{order.total}, {order.status === "CANCELLED" ? "cancelled" : "delivered"}.</p>
+);
 
 /** Who owes what in a group order. */
 function split(order: Order): string {
@@ -77,35 +90,40 @@ function split(order: Order): string {
   return [...shares].map(([who, amount]) => `${who} ₹${amount}`).join(", ");
 }
 
-function CartCard({ cart, onChange }: { cart: Cart | undefined; onChange: () => void }) {
+function CartCard({ cart, onChange }: { cart: Cart; onChange: () => Promise<void> }) {
   const [error, setError] = useState("");
-  const set = (dish_id: string, quantity: number) => {
+  const [busy, setBusy] = useState(false);
+  const set = async (dish_id: string, quantity: number) => {
     setError("");
-    api("POST", "/cart/items", { dish_id, quantity, mode: "set" }).then(onChange, (err: Error) => setError(err.message));
+    setBusy(true);
+    try {
+      await api("POST", "/cart/items", { dish_id, quantity, mode: "set" });
+      await onChange();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
-    <section className="bill">
-      <h2>{cart?.restaurant?.name ?? "Your cart"}</h2>
-      {!cart || cart.items.length === 0 ? (
-        <p className="small">Nothing in it yet. Dishes Genie picks appear here.</p>
+    <section className="bill" aria-labelledby="cart">
+      <h2 id="cart">{cart.restaurant?.name ?? "Your cart"}</h2>
+      {cart.items.length === 0 ? (
+        <p className="small">Empty for now. Ask Genie for something and it will appear here.</p>
       ) : (
         <>
           <ul className="cart">
             {cart.items.map((i) => (
               <li key={`${i.dish_id} ${i.for}`}>
                 <DishName item={i} />
-                {i.for ? <span>{i.quantity}</span> : <span className="stepper">
-                  <button aria-label={`One less ${i.name}`} onClick={() => set(i.dish_id, i.quantity - 1)}>−</button>
-                  {i.quantity}
-                  <button aria-label={`One more ${i.name}`} onClick={() => set(i.dish_id, i.quantity + 1)}>+</button>
-                </span>}
+                {i.for ? <span>{i.quantity}</span> : <Stepper name={i.name} count={i.quantity} busy={busy} onSet={(n) => void set(i.dish_id, n)} />}
                 <span>₹{i.line_total}</span>
               </li>
             ))}
           </ul>
           <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
           {cart.issues.map((i) => <p key={i.message} className="error">{i.message}</p>)}
-          <p className="small">Ask Genie to “order my cart” when you are ready.</p>
+          <p className="small">When you are ready, tell Genie “order my cart”.</p>
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -116,11 +134,13 @@ function CartCard({ cart, onChange }: { cart: Cart | undefined; onChange: () => 
 function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: User) => void; onChange: () => void }) {
   const [form, setForm] = useState(fromUser(user));
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const change = (part: Partial<ProfileForm>) => setForm((f) => ({ ...f, ...part }));
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     try {
       const { address, city, ...rest } = toProfile(form);
       const where = address !== (user.address ?? "") || city !== user.city ? { city, address } : {};
@@ -130,6 +150,8 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
       onChange();
     } catch (err) {
       setError((err as Error).message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -139,7 +161,7 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
         <h2>Your food rules</h2>
         <p className="rules"><Mark type={markFor(user.diet)} silent /> {describeRules(user)}</p>
         <p className="small">Delivering in {user.city}{user.budget !== null && `, usually under ₹${user.budget}`}</p>
-        <button className="quiet" onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Change rules</button>
+        <button onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Change rules</button>
       </section>
     );
   }
@@ -151,8 +173,8 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
       <PlaceFields value={form} onChange={change} withAddress />
       {error && <p className="error" role="alert">{error}</p>}
       <div className="actions">
-        <button className="primary">Save rules</button>
-        <button type="button" className="quiet" onClick={() => setEditing(false)}>Cancel</button>
+        <button className="primary" disabled={saving}>{saving ? "Saving…" : "Save rules"}</button>
+        <button type="button" onClick={() => setEditing(false)}>Cancel</button>
       </div>
     </form>
   );
@@ -177,7 +199,7 @@ function ConnectCard() {
         </>
       ) : (
         <>
-          <button className="quiet" onClick={create}>Create access token</button>
+          <button onClick={create}>Create access token</button>
           <p className="small">A new token disconnects the previous one.</p>
         </>
       )}

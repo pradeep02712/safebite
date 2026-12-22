@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, chat, type Preview, type Reply, type SavedChat, type ToolTrace, type User } from "./api.ts";
 import { DishName } from "./Bill.tsx";
+import { Mark } from "./marks.tsx";
+import { describeRules, markFor } from "./ProfileFields.tsx";
+import { ConfirmButton, Problem } from "./ui.tsx";
+import { ORDER_OPENING } from "../../src/genie/wording.ts";
 import { useVoice } from "./voice.ts";
 
 interface Message {
@@ -9,7 +13,7 @@ interface Message {
   /** Tool running right now. */
   running?: string;
   error?: string;
-  stats?: string;
+  stats?: { seconds: string; cost: number | null };
 }
 
 // Each of these has matching dishes in all six cities. Dosa, biryani and desserts do not.
@@ -46,14 +50,14 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
     void end.current?.scrollIntoView({ block: "end" });
   }, [messages, busy]);
 
-  const send = async (message: string, confirmation_id?: string) => {
+  const send = async (message: string, { confirmation_id, retry = false }: { confirmation_id?: string; retry?: boolean } = {}) => {
     if (busy || message.trim() === "") return;
     voice.stop();
     setBusy(true);
     setText("");
     setProblem("");
     setPending(null);
-    setMessages((all) => [...all, { user: message, reply: { text: "", tools: [] } }]);
+    setMessages((all) => [...(retry ? all.slice(0, -1) : all), { user: message, reply: { text: "", tools: [] } }]);
     const update = (change: (m: Message) => Message) => setMessages((all) => [...all.slice(0, -1), change(all.at(-1)!)]);
     const updateReply = (change: (r: Reply) => Reply) => update((m) => ({ ...m, reply: change(m.reply) }));
     try {
@@ -67,7 +71,7 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
         } else if (event.type === "order") updateReply((r) => ({ ...r, order: event.order }));
         else if (event.type === "error") update(({ running: _, ...m }) => ({ ...m, error: event.message }));
         // Confirmations are handled by code and take no noticeable time.
-        else if (event.ms >= 100) update((m) => ({ ...m, stats: `${(event.ms / 1000).toFixed(1)} s${event.usage.cost_usd ? `, $${event.usage.cost_usd.toFixed(4)}` : ""}` }));
+        else if (event.ms >= 100) update((m) => ({ ...m, stats: { seconds: (event.ms / 1000).toFixed(1), cost: event.usage.cost_usd } }));
       });
     } catch (err) {
       update(({ running: _, ...m }) => ({ ...m, error: (err as Error).message }));
@@ -94,11 +98,11 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
 
   return (
     <section className="chat" aria-label="Chat with Genie">
-      <div className="messages" aria-live="polite" aria-busy={busy}>
+      <div className="messages" role="log" aria-label="Conversation" aria-busy={busy} tabIndex={0}>
         {!saved.online && <p className="notice">Genie has no AI model connected yet, so chat is off. Ordering through MCP still works.</p>}
         {messages.length === 0 && (
           <div className="empty">
-            <h1>What do you feel like eating?</h1>
+            <h2 className="display">What do you feel like eating?</h2>
             <div className="examples">{EXAMPLES[user.diet].map((e) => <button key={e} onClick={() => void send(e)}>{e}</button>)}</div>
           </div>
         )}
@@ -108,19 +112,17 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
             <article key={i}>
               <p className="said">{m.user}</p>
               <div className="reply">
-                <Trace tools={m.reply.tools} running={m.running} />
-                {m.reply.text && <p className="answer">{m.reply.text}</p>}
-                {last && busy && !m.reply.text && !m.running && <p className="small">Thinking…</p>}
-                {m.error && <p className="error" role="alert">{m.error} <button className="link" disabled={busy} onClick={() => void send(m.user)}>Try again</button></p>}
+                {last && busy ? <Working tools={m.reply.tools} running={m.running} /> : <Trace tools={m.reply.tools} stats={m.stats} />}
+                <Answer reply={m.reply} />
+                {m.error && <Problem message={m.error} {...(last && !busy && { retry: () => void send(m.user, { retry: true }) })} />}
                 {m.reply.preview && (
                   <PreviewCard
                     preview={m.reply.preview}
                     active={last && !busy && pending?.confirmation_id === m.reply.preview.confirmation_id}
                     secondAsk={pending?.second_ask ?? false}
-                    onConfirm={(label) => void send(label, m.reply.preview!.confirmation_id)}
+                    onConfirm={(label) => void send(label, { confirmation_id: m.reply.preview!.confirmation_id })}
                   />
                 )}
-                {m.stats && <p className="small stats">{m.stats}</p>}
               </div>
             </article>
           );
@@ -129,28 +131,55 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
       </div>
       {(problem || voice.error) && <p className="error" role="alert">{problem || voice.error}</p>}
       <form className="composer" onSubmit={(e: FormEvent) => { e.preventDefault(); void send(text); }}>
-        {messages.length > 0 && <button type="button" className="quiet" disabled={busy} onClick={() => void startOver()}>New chat</button>}
+        <div className="field">
         <input ref={input} aria-label="Message to Genie" placeholder={voice.listening ? "Listening…" : "Tell Genie what you want"} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
         {voice.supported && (
-          <button type="button" className="quiet" aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Speak"} title="Speak in English or Hindi" onClick={voice.toggle}>
+          <button type="button" className="mic" aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Speak"} title="Speak in English or Hindi" onClick={voice.toggle}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
           </button>
         )}
         <button className="primary" disabled={busy || text.trim() === ""}>Send</button>
+        </div>
+        <div className="under">
+          <p className="rules small"><Mark type={markFor(user.diet)} silent /> Your rules: {describeRules(user)}</p>
+          {messages.length > 0 && !busy && <ConfirmButton className="link" label="New chat" question="Start again? This clears the chat and your cart." yes="Yes, clear it" onConfirm={() => void startOver()} />}
+        </div>
       </form>
     </section>
   );
 }
 
+/** The order itself is on the bill below, so its sentence is kept for screen readers only. */
+function Answer({ reply }: { reply: Reply }) {
+  const at = reply.preview ? reply.text.search(ORDER_OPENING) : -1;
+  const shown = at === -1 ? reply.text : reply.text.slice(0, at).trim();
+  return (
+    <>
+      {shown && <p className="answer">{shown}</p>}
+      {at !== -1 && <p className="sr-only">{reply.text.slice(at)}</p>}
+    </>
+  );
+}
+
+/** Each step as it happens, so a slow answer still shows progress. */
+function Working({ tools, running }: { tools: ToolTrace[]; running: string | undefined }) {
+  return (
+    <ol className="working">
+      {tools.map((t, i) => <li key={i} className={t.ok ? "ok" : "refused"}>{t.ok ? (TOOL_NAMES[t.name]?.[1] ?? t.name) : t.refusal}</li>)}
+      <li className="now">{running ? (TOOL_NAMES[running]?.[0] ?? running) : tools.length === 0 ? "Reading your message" : "Deciding what to do next"}</li>
+    </ol>
+  );
+}
+
 /** What Genie did, including what the safety rules refused. */
-function Trace({ tools, running }: { tools: ToolTrace[]; running: string | undefined }) {
-  if (tools.length === 0 && !running) return null;
+function Trace({ tools, stats }: { tools: ToolTrace[]; stats: Message["stats"] }) {
+  if (tools.length === 0) return null;
   const refused = tools.filter((t) => !t.ok).length;
   return (
     <details className="trace">
       <summary>
-        {running ? `${TOOL_NAMES[running]?.[0] ?? running}…` : `${tools.length} ${tools.length === 1 ? "step" : "steps"}`}
-        {!running && refused > 0 && <span className="refused">, {refused} refused by rules</span>}
+        {tools.length} {tools.length === 1 ? "step" : "steps"}{stats && ` in ${stats.seconds} s`}
+        {refused > 0 && <span className="refused">, {refused} refused by rules</span>}
       </summary>
       <ol>
         {tools.map((t, i) => (
@@ -160,6 +189,7 @@ function Trace({ tools, running }: { tools: ToolTrace[]; running: string | undef
           </li>
         ))}
       </ol>
+      {!!stats?.cost && <p>AI cost: ${stats.cost.toFixed(4)}</p>}
     </details>
   );
 }
@@ -169,7 +199,7 @@ function PreviewCard({ preview, active, secondAsk, onConfirm }: { preview: Previ
   return (
     <div className={`bill preview${active ? "" : " past"}`}>
       <h2>{cart.restaurant!.name}</h2>
-      <ul>{cart.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><DishName item={i} count /><span>₹{i.line_total}</span></li>)}</ul>
+      <ul className="lines">{cart.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><DishName item={i} count /><span>₹{i.line_total}</span></li>)}</ul>
       <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
       <p className="small">About {cart.eta_minutes} minutes to {preview.address}</p>
       {cart.avoiding.length > 0 && <p className="safe">Checked: no {cart.avoiding.map((a) => a.replace("_", " ")).join(", no ")} listed</p>}
