@@ -23,6 +23,7 @@ flowchart LR
 | `src/safety` | Diet, allergen and quantity rules. Pure functions, the only place these rules exist |
 | `src/commerce` | Search, menus, carts, orders, delivery estimates and the status simulator |
 | `src/mcp` | The 8 tools with typed input and output, over the commerce core |
+| `src/groups` | Group orders: the invite link, friends and what each of them may do |
 | `src/genie` | The agent loop, consent, stated limits, chat history, streaming |
 | `src/accounts` | Accounts, profiles, sessions and tokens |
 | `web` | React app |
@@ -51,6 +52,14 @@ preview, even if the model forgets them. The model can add restrictions but has 
 **Restaurant descriptions are not imported.** Eight of them contain instructions aimed at assistants. No feature
 needs descriptions, so leaving them out is safer than trying to filter them. The prompt also says tool results are data.
 
+**A group order is the host's cart with more rules.** Friends' allergens and diets are merged where the shopper is loaded
+(`src/commerce/shopper.ts`), so search, menus, cart, preview and every MCP tool obey them with no group code of their
+own. Friends' changes take the same lock as ordering, so a dish added at the last moment is either previewed again or
+refused, never ordered unseen. Friends' names reach the model, so they are limited to 20 letters.
+
+**An assistant cannot remove a friend's dish.** At first the prompt told Genie to ask before switching restaurants. In a test
+with the real model it switched anyway and deleted a friend's dish. `src/commerce/cart.ts` now refuses the switch.
+
 **Unknown allergens block.** We hold data for eight allergens. For anything else, such as mustard, we cannot say a dish
 is safe, so it is refused with that explanation. `fish` is not in the dataset and is derived from dish names at import.
 
@@ -71,6 +80,8 @@ is no background job, so a restart cannot lose or freeze an order. Live tracking
 - An outside assistant can call `place_order` without truly asking its user. The server cannot see that conversation. It
   guarantees only that the order matches a recent preview and passes every rule.
 - Allergen safety is only as good as the dataset. There is no information on cross-contamination.
+- Anyone with a group link can join until the order is placed. The host sees who joined and can remove them.
+- The host sees friends' allergies, and the join page says so. Friends see how many dishes are hidden, but not whose allergy hid them.
 - Rate limits and the one-message-at-a-time rule are kept in memory, so this runs as a single instance.
 - Delivery time is preparation plus straight-line travel at 25 km/h, measured from the city centre when no map position is
   saved. The web app asks for an address but does not look up its position.

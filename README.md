@@ -4,6 +4,7 @@ Genie, the AI ordering assistant for Twiggy. Order food in plain language from a
 from the web app, with diet, allergen and spending rules enforced in code.
 
 - **Chat to order** in English, Hindi or Hinglish, by typing or by voice, with live order tracking.
+- **Order with friends:** share a link, and everyone adds food under their own rules. No dish with anyone's allergens gets in.
 - **Safe by construction:** diet, allergens, spending limits and consent are enforced in code. See
   [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Open to any assistant:** 8 typed MCP tools with a token for each user.
@@ -124,6 +125,29 @@ Every reply is in [evals/results](evals/results).
 - Both runs used a free-tier key while Google reported high demand. Most of the latency is waiting for the model or for the
   switch to the backup. The tools themselves answer in under 0.1 s.
 - The judge is code. It checks dishes, totals, consent and whether Genie asked, not how pleasant the wording is.
+
+## Group orders
+
+Press **Order with friends** and share the link. Up to 9 friends join with a name, diet and allergies, without an account,
+and add dishes to the same cart. To try it alone, open the link in a private window.
+
+| Rule | Why |
+|---|---|
+| A dish with anyone's allergens is refused for everyone | Food at one table gets shared |
+| A friend's own dish follows that friend's diet | A Jain friend should not stop someone else ordering chicken |
+| Dishes added by the host or an assistant suit everyone's diet | They are for sharing |
+| Any change to the food or the combined rules after the preview cancels it | The host pays only for what they saw |
+| Nobody else can change a friend's dish, and an assistant cannot remove it by switching restaurants | Only the friend, or the host removing them, can |
+
+| Route | Purpose |
+|---|---|
+| `GET`, `POST`, `DELETE /api/group` | See, open or end the group. Website session only |
+| `DELETE /api/group/friends/:id` | Remove a friend with their dishes. Website session only |
+| `GET /api/groups/:code` | City and restaurant, plus the food and order status for friends who joined |
+| `POST /api/groups/:code/join` | `name`, `diet`, `allergens`. Returns a token that works for this group only |
+| `GET /api/groups/:code/dishes?query=` | Dishes this friend can add |
+| `POST /api/groups/:code/items` | `dish_id` and exact `quantity`, 0 to remove |
+| `DELETE /api/groups/:code/me` | Leave |
 
 ## Chat API
 
