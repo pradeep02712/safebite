@@ -45,7 +45,7 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
   const chat = await loadChat(deps.pool, userId);
   const tools = await connectTools(deps.pool, userId, deps);
   try {
-    const turn = new TurnState(tools, input.message, emit);
+    const turn = new TurnState(tools, input.message, emit, chat.turns.at(-1)?.user);
     const stated = readStated(input.message);
     const avoiding = [...new Set([...chat.avoiding, ...stated.allergens])];
     let messages: ModelMessage[];
@@ -96,8 +96,10 @@ class TurnState {
     readonly tools: TwiggyTools,
     readonly message: string,
     readonly emit: (event: GenieEvent) => void,
+    previousMessage = "",
   ) {
-    this.hinglish = wording.isHinglish(message);
+    // "ok" and the Confirm button have no language of their own, so they keep the one in use.
+    this.hinglish = wording.isHinglish(isPlainYes(message) ? `${message} ${previousMessage}` : message);
   }
 
   say(delta: string): void {

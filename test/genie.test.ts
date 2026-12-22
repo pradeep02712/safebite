@@ -51,7 +51,7 @@ describe("ordering", () => {
   it("answers in Hinglish", async () => {
     const p = await person();
     expect((await p.say("mujhe dosa chahiye", addAndPreview())).text).toContain("Order kar doon?");
-    expect((await p.say("haan kar do")).text).toContain("Order ho gaya");
+    expect((await p.say("Yes, place it")).text).toContain("Order ho gaya");
   });
 
   it("orders from the button, but not from the button of an older preview", async () => {
