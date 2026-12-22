@@ -39,7 +39,10 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
   const input = useRef<HTMLInputElement>(null);
   const voice = useVoice(setText);
 
-  useEffect(() => end.current?.scrollIntoView({ block: "end" }), [messages, busy]);
+  useEffect(() => {
+    // Braces matter: newer browsers return a promise here, which React would take for a cleanup function.
+    void end.current?.scrollIntoView({ block: "end" });
+  }, [messages, busy]);
 
   const send = async (message: string, confirmation_id?: string) => {
     if (busy || message.trim() === "") return;
