@@ -223,7 +223,7 @@ describe("chat over HTTP", () => {
   });
 
   it("limits messages per user and per day, refuses bad input, and needs a login", async () => {
-    const perUser = await request({ limiter: new AttemptLimiter(1, 60_000) });
+    const perUser = await request({ limiter: new AttemptLimiter(pool, "test", 1, 60) });
     await (await perUser("POST", "/chat", { message: "hi" })).text();
     expect((await perUser("POST", "/chat", { message: "hi" })).status).toBe(429);
     const perDay = await request({ dailyTurns: 0 });

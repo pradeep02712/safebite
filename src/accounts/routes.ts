@@ -15,7 +15,7 @@ const loginSchema = z.strictObject({ email, password: z.string().min(1).max(128)
 
 export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; limiter?: AttemptLimiter }): Hono<UserEnv> {
   const app = new Hono<UserEnv>();
-  const limiter = options.limiter ?? new AttemptLimiter();
+  const limiter = options.limiter ?? new AttemptLimiter(db, "login", 10, 15 * 60);
 
   const session = requireSession(db);
 
@@ -36,12 +36,11 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
     const body = await readBody(c, loginSchema);
     if ("response" in body) return body.response;
     const { email, password } = body.data;
-    if (limiter.isBlocked(email)) return fail(c, 429, "TOO_MANY_ATTEMPTS", "Too many failed logins. Try again in 15 minutes.");
     // Counted before the slow password check, so parallel guesses cannot slip past the limit.
-    limiter.record(email);
+    if (!(await limiter.take(email))) return fail(c, 429, "TOO_MANY_ATTEMPTS", "Too many failed logins. Try again in 15 minutes.");
     const user = await authenticate(db, email, password);
     if (!user) return fail(c, 401, "WRONG_CREDENTIALS", "Email or password is incorrect.");
-    limiter.reset(email);
+    await limiter.reset(email);
     await startSession(c, db, user.id, options.secureCookies);
     return c.json({ user });
   });

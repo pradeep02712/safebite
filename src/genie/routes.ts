@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { streamSSE } from "hono/streaming";
+import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import { z } from "zod";
 import { requireUser, type UserEnv } from "../accounts/session.ts";
 import { AttemptLimiter } from "../attempt-limiter.ts";
@@ -8,6 +8,9 @@ import { fail, readBody } from "../http.ts";
 import { GenieOffline, runTurn, type GenieDeps } from "./agent.ts";
 import { isBusy } from "./model.ts";
 import { deleteChat, loadChat } from "./chat-store.ts";
+
+/** Just under the 5 minutes that Vercel allows one request. */
+const MAX_STREAM_SECONDS = 290;
 
 const chatSchema = z.strictObject({
   message: z.string().trim().min(1).max(1000),
@@ -19,16 +22,21 @@ export interface GenieOptions extends GenieDeps {
   limiter?: AttemptLimiter;
   /** Messages allowed per day for the whole site, so nobody can run up the AI bill. */
   dailyTurns?: number;
+  /** Told about each running answer, for hosts that would otherwise stop when the browser disconnects. */
+  keepAlive?: (work: Promise<unknown>) => void;
 }
 
 export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
   const { pool } = options;
   const app = new Hono<UserEnv>();
   const user = requireUser(pool);
-  const limiter = options.limiter ?? new AttemptLimiter(40, 10 * 60_000);
-  const daily = new AttemptLimiter(options.dailyTurns ?? 2000, 24 * 60 * 60_000);
-  /** Users with a message in progress. Two at once would overwrite each other's history. */
-  const busy = new Set<string>();
+  const limiter = options.limiter ?? new AttemptLimiter(pool, "chat", 40, 10 * 60);
+  const daily = new AttemptLimiter(pool, "chat-day", options.dailyTurns ?? 2000, 24 * 60 * 60);
+  /**
+   * One message at a time per user, because two at once would overwrite each other's history. The time
+   * limit frees the user if the server stops mid-answer.
+   */
+  const turn = new AttemptLimiter(pool, "chat-turn", 1, MAX_STREAM_SECONDS);
 
   app.get("/chat", user, async (c) => {
     const { turns, pending } = await loadChat(pool, c.get("userId"));
@@ -40,8 +48,13 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
   });
 
   app.delete("/chat", user, async (c) => {
-    if (busy.has(c.get("userId"))) return fail(c, 409, "BUSY", "Genie is still answering your last message.");
-    await deleteChat(pool, c.get("userId"));
+    const userId = c.get("userId");
+    if (!(await turn.take(userId))) return fail(c, 409, "BUSY", "Genie is still answering your last message.");
+    try {
+      await deleteChat(pool, userId);
+    } finally {
+      await turn.reset(userId);
+    }
     return c.body(null, 204);
   });
 
@@ -49,14 +62,17 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
     const userId = c.get("userId");
     const body = await readBody(c, chatSchema);
     if ("response" in body) return body.response;
-    if (busy.has(userId)) return fail(c, 409, "BUSY", "Genie is still answering your last message.");
-    if (limiter.isBlocked(userId)) return fail(c, 429, "TOO_MANY_REQUESTS", "That is a lot of messages. Try again in a few minutes.");
-    if (daily.isBlocked("all")) return fail(c, 429, "DAILY_LIMIT", "Genie has reached today's limit. Ordering through MCP still works.");
-    limiter.record(userId);
-    daily.record("all");
-    busy.add(userId);
+    if (!(await turn.take(userId))) return fail(c, 409, "BUSY", "Genie is still answering your last message.");
+    let allowed = false;
+    try {
+      if (!(await limiter.take(userId))) return fail(c, 429, "TOO_MANY_REQUESTS", "That is a lot of messages. Try again in a few minutes.");
+      if (!(await daily.take("all"))) return fail(c, 429, "DAILY_LIMIT", "Genie has reached today's limit. Ordering through MCP still works.");
+      allowed = true;
+    } finally {
+      if (!allowed) await turn.reset(userId);
+    }
 
-    return streamSSE(c, async (stream) => {
+    const answer = async (stream: SSEStreamingApi) => {
       const send = (event: { type: string }) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
       const started = performance.now();
       try {
@@ -74,12 +90,17 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
         else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
         await send({ type: "error", error, message } as { type: string });
       } finally {
-        busy.delete(userId);
+        await turn.reset(userId);
       }
+    };
+    return streamSSE(c, (stream) => {
+      const work = answer(stream);
+      options.keepAlive?.(work);
+      return work;
     });
   });
 
-  /** Pushes an order each time its status changes, until it is delivered or cancelled. */
+  /** Pushes an order each time its status changes, until it is delivered or cancelled. Browsers reconnect if it ends sooner. */
   app.get("/orders/:id/events", user, async (c) => {
     const userId = c.get("userId");
     const first = await trackOrder(pool, userId, c.req.param("id")).catch(() => null);
@@ -87,7 +108,8 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
     return streamSSE(c, async (stream) => {
       let order = first;
       let sent = "";
-      while (!stream.aborted) {
+      const end = Date.now() + MAX_STREAM_SECONDS * 1000;
+      while (!stream.aborted && Date.now() < end) {
         if (order.status !== sent) {
           sent = order.status;
           await stream.writeSSE({ event: "order", data: JSON.stringify(order) });

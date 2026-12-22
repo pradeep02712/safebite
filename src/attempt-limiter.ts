@@ -1,32 +1,39 @@
-/** Counts attempts per key. After `max` in one window, the key is blocked until the window ends. */
-export class AttemptLimiter {
-  readonly #attempts = new Map<string, { count: number; resetAt: number }>();
+import { createHash } from "node:crypto";
+import type pg from "pg";
 
+/** Allows `max` attempts per key in one window. Counted in the database, so every copy of the app shares the limit. */
+export class AttemptLimiter {
   constructor(
-    private readonly max = 10,
-    private readonly windowMs = 15 * 60_000,
-    private readonly maxKeys = 10_000,
+    private readonly db: pg.Pool,
+    /** Keeps the keys of different limits apart. */
+    private readonly name: string,
+    private readonly max: number,
+    private readonly windowSeconds: number,
   ) {}
 
-  isBlocked(key: string, now = Date.now()): boolean {
-    if (this.max <= 0) return true;
-    const entry = this.#attempts.get(key);
-    return entry !== undefined && entry.resetAt > now && entry.count >= this.max;
-  }
-
-  record(key: string, now = Date.now()): void {
-    const entry = this.#attempts.get(key);
-    if (entry && entry.resetAt > now) {
-      entry.count++;
-      return;
+  /** Counts one attempt and says whether it is allowed. One statement, so parallel attempts cannot slip past. */
+  async take(key: string): Promise<boolean> {
+    const { rows } = await this.db.query<{ count: number }>(
+      `insert into attempts as a (key, count, reset_at) values ($1, 1, now() + make_interval(secs => $2))
+       on conflict (key) do update set
+         count = case when a.reset_at <= now() then 1 else a.count + 1 end,
+         reset_at = case when a.reset_at <= now() then excluded.reset_at else a.reset_at end
+       returning count`,
+      [this.#id(key), this.windowSeconds],
+    );
+    const count = rows[0]!.count;
+    // Each new key clears some finished ones, so the table stays small. Rows in use elsewhere are skipped.
+    if (count === 1) {
+      await this.db.query("delete from attempts where key in (select key from attempts where reset_at < now() limit 100 for update skip locked)");
     }
-    this.#attempts.delete(key);
-    // Entries are in insertion order, so the first is the oldest. This caps memory under attack.
-    if (this.#attempts.size >= this.maxKeys) this.#attempts.delete(this.#attempts.keys().next().value!);
-    this.#attempts.set(key, { count: 1, resetAt: now + this.windowMs });
+    return count <= this.max;
   }
 
-  reset(key: string): void {
-    this.#attempts.delete(key);
+  async reset(key: string): Promise<void> {
+    await this.db.query("delete from attempts where key = $1", [this.#id(key)]);
+  }
+
+  #id(key: string): string {
+    return createHash("sha256").update(`${this.name}:${key}`).digest("hex");
   }
 }

@@ -18,6 +18,8 @@ export interface AppOptions {
   /** The model behind Genie. Without one, everything except free-form chat works. */
   model?: LanguageModel;
   dailyTurns?: number;
+  /** See GenieOptions. */
+  keepAlive?: (work: Promise<unknown>) => void;
   /** Folder with the built web app. */
   webRoot?: string;
 }

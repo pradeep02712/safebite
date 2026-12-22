@@ -43,12 +43,11 @@ const profileSchema = z.object({
  */
 export function trialRoutes(db: pg.Pool, options: { trustProxy: boolean; secureCookies: boolean; limiter?: AttemptLimiter }): Hono {
   const app = new Hono();
-  const limiter = options.limiter ?? new AttemptLimiter(120, 60_000);
+  const limiter = options.limiter ?? new AttemptLimiter(db, "trial", 120, 60);
 
   const createTrialUser = async (c: Context): Promise<{ id: string } | { response: Response }> => {
     const ip = clientIp(c, options.trustProxy);
-    if (limiter.isBlocked(ip)) return { response: fail(c, 429, "TOO_MANY_REQUESTS", "Too many trial users. Try again in a minute.") };
-    limiter.record(ip);
+    if (!(await limiter.take(ip))) return { response: fail(c, 429, "TOO_MANY_REQUESTS", "Too many trial users. Try again in a minute.") };
     const body = await readBody(c, profileSchema);
     if ("response" in body) return body;
     const { diet, allergens, city, budget } = body.data;
