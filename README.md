@@ -186,6 +186,8 @@ These routes accept the session cookie or `Authorization: Bearer <assistant toke
 
 How it behaves:
 
+- **Search reads everyday phrases.** "Spicy chicken for two under 300" becomes a dish, a spice level and a price limit, and small
+  spelling mistakes are corrected. A dish must match by its own name, because a place called Dosa Point may sell crab.
 - **Search explains empty results.** It says whether a dish is not sold in the city, closed, unsafe for this user or
   outside the filters, and offers safe alternatives.
 - **Delivery estimate** = preparation time + travel at 25 km/h in a straight line. Without a saved position, travel is

@@ -1,10 +1,11 @@
 import { checkDish, type DishFacts } from "../safety/policy.ts";
 import { distanceKm, etaMinutes } from "./delivery.ts";
 import { CommerceError } from "./errors.ts";
+import { correctSpelling, parseQuery, searchTerms, termMatches, words } from "./query.ts";
 import type { Db, Shopper } from "./shopper.ts";
 
 export interface SearchFilters {
-  /** Dish, cuisine or restaurant words, such as "chicken biryani". */
+  /** Dish, cuisine or restaurant words, such as "chicken biryani". Limits such as "spicy" or "under 300" are understood too. */
   query?: string;
   cuisine?: string;
   veg_only?: boolean;
@@ -72,23 +73,54 @@ interface Row extends DishFacts {
   lng: number;
 }
 
-const FILLER = new Set("a an the some any me my i want get order food dish dishes please something from for of and with to meal".split(" "));
-
-const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** "biryanis" should find "Biryani". Numbers and short words stay as they are. */
-const stem = (word: string) => (word.length > 3 ? word.replace(/s$/, "") : word);
-const searchTerms = (text: string) => words(text).filter((w) => !FILLER.has(w)).map(stem);
-
-const termMatches = (term: string, target: string[]) =>
-  target.some((w) => (/^\d+$/.test(term) ? w === term : w.startsWith(term)));
-
 const byRating = (a: { rating: number; eta_minutes: number }, b: { rating: number; eta_minutes: number }) =>
   b.rating - a.rating || a.eta_minutes - b.eta_minutes;
 
 /** The dish without its size, so alternatives are not five sizes of one dish. */
 const baseName = (name: string) => name.replace(/ \((Regular|Large|Combo|Special)\)$/, "");
 
-export async function searchRestaurants(db: Db, shopper: Shopper, filters: SearchFilters): Promise<SearchResult> {
+/** Words that describe a kind of food without being in any name. */
+const MEANS_CUISINE: Record<string, string> = { sweet: "dessert", meetha: "dessert" };
+
+/**
+ * Decides which dishes the words ask for. Restaurants here have names like "Dosa Point 32" and sell other
+ * food, so one word of a restaurant's name says nothing about its dishes when that word is also a dish.
+ */
+function textMatcher(terms: string[], dishWords: string[]) {
+  const isFood = (term: string) => Object.hasOwn(MEANS_CUISINE, term) || termMatches(term, dishWords);
+  return (d: Pick<Row, "name" | "cuisine" | "restaurant">): boolean => {
+    const name = words(d.name);
+    const cuisine = words(d.cuisine);
+    const restaurant = words(d.restaurant);
+    const restaurantNamed = terms.filter((t) => termMatches(t, restaurant)).length >= 2;
+    return terms.every(
+      (t) =>
+        termMatches(t, name) ||
+        (termMatches(t, restaurant) && (restaurantNamed || !isFood(t))) ||
+        (termMatches(MEANS_CUISINE[t] ?? t, cuisine) && !termMatches(t, dishWords)),
+    );
+  };
+}
+
+/** Every word used in a dish name, and in any name, across all cities. */
+async function vocabulary(db: Db): Promise<{ dishWords: string[]; allWords: string[] }> {
+  const { rows } = await db.query<{ name: string; dish: boolean }>(
+    "select distinct name, true dish from dishes union all select distinct name || ' ' || cuisine, false from restaurants",
+  );
+  const unique = (list: typeof rows) => [...new Set(list.flatMap((r) => words(r.name)))];
+  return { dishWords: unique(rows.filter((r) => r.dish)), allWords: unique(rows) };
+}
+
+export async function searchRestaurants(db: Db, person: Shopper, asGiven: SearchFilters): Promise<SearchResult> {
+  const said = parseQuery(asGiven.query ?? "");
+  const shopper = { ...person, allergens: [...person.allergens, ...said.exclude_allergens] };
+  const filters = {
+    ...asGiven,
+    // Of two limits the tighter one holds. For taste, an explicit filter is the assistant's considered reading.
+    max_price: Math.min(asGiven.max_price ?? Infinity, said.max_price ?? Infinity),
+    max_eta_minutes: Math.min(asGiven.max_eta_minutes ?? Infinity, said.max_eta_minutes ?? Infinity),
+    ...(asGiven.min_spice === undefined && asGiven.max_spice === undefined && { min_spice: said.min_spice, max_spice: said.max_spice }),
+  };
   const { rows } = await db.query<Row>(
     `select d.*, r.name restaurant, r.cuisine, r.rating restaurant_rating, r.price_band, r.open_hours, r.is_open, r.lat, r.lng
      from dishes d join restaurants r on r.id = d.restaurant_id where r.city = $1 order by d.id`,
@@ -97,17 +129,21 @@ export async function searchRestaurants(db: Db, shopper: Shopper, filters: Searc
   const all = rows.map((r) => ({ ...r, eta_minutes: etaMinutes(r.prep_minutes, r, shopper.destination) }));
   type Dish = (typeof all)[number];
 
-  const terms = searchTerms(filters.query ?? "");
+  const { dishWords, allWords } = said.terms.length > 0 ? await vocabulary(db) : { dishWords: [], allWords: [] };
+  const terms = said.terms.map((t) => (Object.hasOwn(MEANS_CUISINE, t) ? t : correctSpelling(t, allWords)));
+  const matchesTerms = textMatcher(terms, dishWords);
   const cuisineTerms = searchTerms(filters.cuisine ?? "");
   const matchesText = (d: Dish) =>
-    terms.every((t) => termMatches(t, words(`${d.name} ${d.cuisine} ${d.restaurant}`))) &&
+    matchesTerms(d) &&
+    (!said.kind || d.veg_type === said.kind) &&
+    (!said.jain || d.jain_friendly) &&
     cuisineTerms.every((t) => termMatches(t, words(d.cuisine)));
   const isSafe = (d: Dish) => checkDish(shopper, d).length === 0;
   const passesFilters = (d: Dish) =>
     (!filters.veg_only || d.veg_type === "veg") &&
-    d.price <= (filters.max_price ?? Infinity) &&
+    d.price <= filters.max_price &&
     d.restaurant_rating >= (filters.min_rating ?? 0) &&
-    d.eta_minutes <= (filters.max_eta_minutes ?? Infinity) &&
+    d.eta_minutes <= filters.max_eta_minutes &&
     d.spice_level >= (filters.min_spice ?? 0) &&
     d.spice_level <= (filters.max_spice ?? 5);
 
