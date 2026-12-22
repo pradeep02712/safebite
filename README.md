@@ -219,7 +219,7 @@ Allergen data comes from the restaurants. People with severe allergies should co
 
 ```sh
 npm run typecheck
-npm run draw          # renders the pictures again: about 20 minutes, needs Chrome
+npm run draw          # renders the pictures again: about an hour, needs Chrome
 npm test
 ```
 

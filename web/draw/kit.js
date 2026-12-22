@@ -22,13 +22,15 @@ export function noise(x, y, z) {
 export const fbm = (x, y, z) => noise(x, y, z) * 0.6 + noise(x * 2.1, y * 2.1, z * 2.1) * 0.28 + noise(x * 4.3, y * 4.3, z * 4.3) * 0.12;
 const lin = (c) => new THREE.Color(c);
 
+/** Fine grain that no food is without: small bumps and small changes of shade. */
+const grain = (a) => 0.6 * noise(a.x * 26 + 7, a.y * 26, a.z * 26) + 0.4 * noise(a.x * 57, a.y * 57 + 3, a.z * 57);
 /** Moves each vertex along its normal, and colours it. */
 export function shape(geometry, push, colour) {
   let g = geometry.clone(); g.deleteAttribute("uv"); g = mergeVertices(g, 1e-4); g.computeVertexNormals();
   const p = g.attributes.position, n = g.attributes.normal, c = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    const a = V().fromBufferAttribute(p, i), m = V().fromBufferAttribute(n, i), d = push ? push(a, m) : 0;
-    if (colour) lin(colour(a, m)).toArray(c, i * 3);
+    const a = V().fromBufferAttribute(p, i), m = V().fromBufferAttribute(n, i), fine = grain(a), d = (push ? push(a, m) : 0) + (colour ? 0.007 * fine : 0);
+    if (colour) lin(colour(a, m)).multiplyScalar(1 + 0.26 * fine).toArray(c, i * 3);
     p.setXYZ(i, a.x + m.x * d, a.y + m.y * d, a.z + m.z * d);
   }
   g.computeVertexNormals(); if (colour) g.setAttribute("color", new THREE.BufferAttribute(c, 3));
@@ -47,7 +49,7 @@ export const box = (w, h, d, r = 0.05) => new RoundedBoxGeometry(w, h, d, 4, r);
 /** A tube through points whose thickness changes along the way: prawns, cashews, chillies, limbs. */
 export function limb(points, radius, { along = 60, around = 20, squash = 1, colour } = {}) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => V(...p))), frames = curve.computeFrenetFrames(along, false), pos = [], idx = [], col = [];
-  for (let i = 0; i <= along; i++) { const t = i / along, c = curve.getPointAt(t), r = radius(t); for (let j = 0; j < around; j++) { const a = (j / around) * Math.PI * 2, v = c.clone().addScaledVector(frames.normals[i], Math.cos(a) * r).addScaledVector(frames.binormals[i], Math.sin(a) * r * squash); pos.push(v.x, v.y, v.z); if (colour) lin(colour(t, a)).toArray(col, col.length); } }
+  for (let i = 0; i <= along; i++) { const t = i / along, c = curve.getPointAt(t), r = radius(t); for (let j = 0; j < around; j++) { const a = (j / around) * Math.PI * 2, v = c.clone().addScaledVector(frames.normals[i], Math.cos(a) * r).addScaledVector(frames.binormals[i], Math.sin(a) * r * squash); pos.push(v.x, v.y, v.z); if (colour) lin(colour(t, a)).multiplyScalar(1 + 0.22 * grain(v)).toArray(col, col.length); } }
   for (let i = 0; i < along; i++) for (let j = 0; j < around; j++) { const a = i * around + j, b = i * around + ((j + 1) % around); idx.push(a, b, a + around, b, b + around, a + around); }
   for (const [i, t] of [[0, 0], [along, 1]]) { const c = curve.getPointAt(t), k = pos.length / 3; pos.push(c.x, c.y, c.z); if (colour) lin(colour(t, 0)).toArray(col, col.length); for (let j = 0; j < around; j++) { const a = i * around + j, b = i * around + ((j + 1) % around); idx.push(...(i === 0 ? [k, b, a] : [k, a, b])); } }
   const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); if (colour) g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); g.computeVertexNormals(); return g;
@@ -87,7 +89,7 @@ export const FOODS = {
   paneer: (s = 1, c = ["#fff6e0", "#edd3a0"]) => shape(new RoundedBoxGeometry(1, 0.78, 0.95, 7, 0.1), (p) => 0.03 * fbm(p.x * 4 + s, p.y * 4, p.z * 4), (p) => mix(c[0], c[1], 0.35 + 0.8 * fbm(p.x * 3 + s, p.y * 3, p.z * 3))),
   bun: (s = 1) => shape(blob(0.62, 36), (p) => 0.02 * fbm(p.x * 3 + s, p.y * 3, p.z * 3), (p) => mix("#f8dfa8", p.y > 0.42 ? "#b8691f" : "#e0a04a", (p.y + 0.05) * 1.5 + 0.35 * fbm(p.x * 3 + s, p.y * 3, p.z * 3))).applyMatrix4(new THREE.Matrix4().makeScale(1, 0.78, 1)),
   wheat: (s = 1) => shape(blob(0.5, 14), null, (p) => mix("#e6b45e", "#b57a28", 0.5 + (Math.abs(p.z) < 0.07 ? 0.5 : 0) + 0.4 * noise(p.x * 4 + s, p.y * 4, 0))).applyMatrix4(new THREE.Matrix4().makeScale(1, 0.44, 0.48)),
-  rice: () => limb([[-0.5, 0, 0], [0, 0.04, 0], [0.5, 0, 0]], (t) => 0.02 + 0.1 * Math.sqrt(Math.sin(Math.PI * Math.min(0.99, Math.max(0.01, t)))), { along: 10, around: 8 }),
+  rice: () => limb([[-0.5, 0, 0], [0, 0.05, 0], [0.5, 0, 0]], (t) => 0.012 + 0.074 * Math.sqrt(Math.sin(Math.PI * Math.min(0.99, Math.max(0.01, t)))), { along: 10, around: 8 }),
   prawn: (s = 1) => {
     const path = [[0.52, 0.34, 0], [0.12, 0.55, 0], [-0.38, 0.34, 0], [-0.5, -0.12, 0], [-0.18, -0.48, 0], [0.24, -0.44, 0]];
     const body = limb(path, (t) => (0.235 - 0.13 * t) * Math.min(1, Math.sqrt(t * 14 + 0.1)) * (1 + 0.075 * Math.abs(Math.sin(t * Math.PI * 7))), { along: 130, around: 30, squash: 0.85, colour: (t, a) => mix("#ffb287", "#d8380f", 0.25 + 0.75 * Math.pow(Math.abs(Math.cos(t * Math.PI * 7)), 5) + 0.35 * -Math.cos(a) + 0.12 * noise(t * 20 + s, a, 1)) });
@@ -104,20 +106,20 @@ export function halfEgg() {
 }
 /** Sauce, curd or gravy lying in a bowl. */
 export function pool(radius, colour, { wave = 0.03, scale = 2, rise = 0.05, seed = 1, height } = {}) {
-  const rings = 70, around = 140, pos = [], idx = [], col = [];
-  for (let i = 0; i <= rings; i++) for (let j = 0; j < around; j++) { const r = (i / rings) * radius, a = (j / around) * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r; pos.push(x, (height ? height(x, z) : 0) + wave * fbm(x * scale + seed, 0, z * scale) + rise * (1 - (r / radius) ** 2) + 0.05 * Math.max(0, r / radius - 0.93) * 6, z); lin(colour(x, z)).toArray(col, col.length); }
+  const rings = 130, around = 260, pos = [], idx = [], col = [];
+  for (let i = 0; i <= rings; i++) for (let j = 0; j < around; j++) { const r = (i / rings) * radius, a = (j / around) * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r; pos.push(x, (height ? height(x, z) : 0) + wave * fbm(x * scale + seed, 0, z * scale) + rise * (1 - (r / radius) ** 2) + 0.05 * Math.max(0, r / radius - 0.93) * 6, z); lin(colour(x, z)).multiplyScalar(1 + 0.2 * grain({ x, y: 0, z })).toArray(col, col.length); }
   for (let i = 0; i < rings; i++) for (let j = 0; j < around; j++) { const a = i * around + j, b = i * around + ((j + 1) % around); idx.push(a, b, a + around, b, b + around, a + around); }
   const out = new THREE.BufferGeometry(); out.setIndex(idx); out.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); out.computeVertexNormals(); return out;
 }
 
 /** Soft boxes around the table, as in a food photographer's studio. */
-export function studio({ key = 9, fill = 1.1, dir = [-0.55, 0.62, -0.56] } = {}) {
+export function studio({ key = 12, fill = 0.72, dir = [-0.55, 0.62, -0.56] } = {}) {
   const w = 1024, h = 512, data = new Float32Array(w * h * 4), K = V(...dir).normalize(), R = V(0.85, 0.35, 0.4).normalize(), B = V(0.35, 0.5, -0.8).normalize();
   const s = (d, c, a, b) => { const t = Math.min(1, Math.max(0, (d.dot(c) - a) / (b - a))); return ease(t); };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const phi = ((x + 0.5) / w - 0.5) * Math.PI * 2, th = ((y + 0.5) / h - 0.5) * Math.PI, d = V(Math.cos(th) * Math.cos(phi), Math.sin(th), Math.cos(th) * Math.sin(phi));
-    const k = key * s(d, K, 0.83, 0.9), r = 2.4 * s(d, R, 0.88, 0.94), b = 3 * s(d, B, 0.95, 0.975), up = fill * (0.42 + 0.58 * Math.max(0, d.y)) * (d.y < 0 ? 0.6 : 1), i = (y * w + x) * 4;
-    data[i] = up * 1.0 + k * 1.0 + r * 0.85 + b; data[i + 1] = up * 0.98 + k * 0.955 + r * 0.92 + b; data[i + 2] = up * 0.97 + k * 0.87 + r * 1.08 + b; data[i + 3] = 1;
+    const k = key * s(d, K, 0.83, 0.9), r = 2.4 * s(d, R, 0.88, 0.94), b = 3 * s(d, B, 0.95, 0.975), up = fill * (0.42 + 0.58 * Math.max(0, d.y)) * (d.y < 0 ? 0.6 : 1), low = 1.7 * s(d, V(-0.25, -0.72, 0.62).normalize(), 0.45, 0.98), i = (y * w + x) * 4;
+    data[i] = low + up * 1.0 + k * 1.0 + r * 0.85 + b; data[i + 1] = low * 0.95 + up * 0.98 + k * 0.955 + r * 0.92 + b; data[i + 2] = low * 0.88 + up * 0.97 + k * 0.87 + r * 1.08 + b; data[i + 3] = 1;
   }
   const t = new THREE.DataTexture(data, w, h, THREE.RGBAFormat, THREE.FloatType); t.mapping = THREE.EquirectangularReflectionMapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.needsUpdate = true; return t;
 }
