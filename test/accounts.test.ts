@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { LoginLimiter } from "../src/accounts/login-limiter.ts";
+import { AttemptLimiter } from "../src/attempt-limiter.ts";
 import { accountRoutes } from "../src/accounts/routes.ts";
 import { resolveToken } from "../src/accounts/tokens.ts";
 import { createApp } from "../src/app.ts";
@@ -89,12 +89,12 @@ describe.concurrent("sign up and log in", () => {
   });
 
   it("forgets failures after the window and caps its memory", () => {
-    const limiter = new LoginLimiter(2, 1000, 2);
-    limiter.recordFailure("a", 0);
-    limiter.recordFailure("a", 0);
+    const limiter = new AttemptLimiter(2, 1000, 2);
+    limiter.record("a", 0);
+    limiter.record("a", 0);
     expect([limiter.isBlocked("a", 999), limiter.isBlocked("a", 1000)]).toEqual([true, false]);
-    limiter.recordFailure("b", 0);
-    limiter.recordFailure("c", 0);
+    limiter.record("b", 0);
+    limiter.record("c", 0);
     expect(limiter.isBlocked("a", 0)).toBe(false);
   });
 });

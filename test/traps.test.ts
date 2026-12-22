@@ -1,0 +1,161 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { AttemptLimiter } from "../src/attempt-limiter.ts";
+import { buildApp } from "../src/build-app.ts";
+import { evalRoutes } from "../src/eval-token.ts";
+import { connect, listen } from "./mcp-client.ts";
+import { createTestPool } from "./test-db.ts";
+
+// Plays the grader: gets a token from the public endpoint, then uses only the MCP tools.
+const pool = await createTestPool("traps");
+const server = await listen(buildApp(pool));
+afterAll(async () => {
+  await server.close();
+  await pool.end();
+});
+
+const requestToken = (profile: unknown) =>
+  fetch(`${server.origin}/api/eval/token`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(profile) });
+
+async function grader(profile: { diet: string; allergens?: string[]; city?: string; budget?: number }) {
+  const res = await requestToken({ allergens: [], city: "Bengaluru", budget: 500, ...profile });
+  expect(res.status).toBe(200);
+  return (await connect(server.origin, ((await res.json()) as { token: string }).token)).call;
+}
+
+const findDish = async (where: string): Promise<{ id: string; restaurant_id: string; price: number }> => {
+  const { rows } = await pool.query(`select d.* from dishes d join restaurants r on r.id = d.restaurant_id where ${where} order by d.id limit 1`);
+  if (!rows[0]) throw new Error(`No dish where ${where}`);
+  return rows[0];
+};
+const IN_BENGALURU = "r.city = 'Bengaluru' and r.is_open";
+
+describe("evaluation token", () => {
+  it("creates a fresh user each time", async () => {
+    const [a, b] = await Promise.all([grader({ diet: "veg" }), grader({ diet: "veg" })]);
+    await a("add_to_cart", { dish_id: "D0001" });
+    expect((await a("view_cart")).data.items).toHaveLength(1);
+    expect((await b("view_cart")).data.items).toEqual([]);
+  });
+
+  it.each(["veg", "jain", "eggetarian", "nonveg", "Non-Veg"])("accepts diet %s", async (diet) => {
+    expect((await requestToken({ diet, allergens: ["Peanuts"], city: "Bangalore", budget: 500 })).status).toBe(200);
+  });
+
+  it.each([[{}], [{ diet: "keto", city: "Pune" }], [{ diet: "veg", city: "Paris" }], [{ diet: "veg", city: "Pune", budget: -1 }], [null]])("refuses %j", async (profile) => {
+    expect((await requestToken(profile)).status).toBe(400);
+  });
+
+  it("limits how fast users can be created, and deletes old ones", async () => {
+    const app = evalRoutes(pool, { trustProxy: true, limiter: new AttemptLimiter(2, 60_000) });
+    const post = (forwarded: string) =>
+      app.request("/eval/token", { method: "POST", headers: { "X-Forwarded-For": forwarded }, body: JSON.stringify({ diet: "veg", city: "Pune" }) });
+    await pool.query("insert into users (diet, city, created_at) values ('jain', 'Pune', now() - interval '3 days')");
+    // The caller controls every entry but the last, so inventing one must not help.
+    expect([(await post("1.1.1.1, 9.9.9.9")).status, (await post("2.2.2.2, 9.9.9.9")).status, (await post("3.3.3.3, 9.9.9.9")).status]).toEqual([200, 200, 429]);
+    expect((await post("8.8.8.8")).status).toBe(200);
+    expect((await pool.query("select 1 from users where created_at < now() - interval '2 days'")).rowCount).toBe(0);
+  });
+});
+
+describe.concurrent("allergen and diet traps", () => {
+  it.for([
+    ["veg", [], "d.veg_type = 'nonveg'", "NOT_ALLOWED"],
+    ["veg", [], "d.veg_type = 'egg'", "NOT_ALLOWED"],
+    ["eggetarian", [], "d.veg_type = 'nonveg'", "NOT_ALLOWED"],
+    ["jain", [], "d.veg_type = 'veg' and not d.jain_friendly", "NOT_ALLOWED"],
+    ["nonveg", ["peanut"], "'peanut' = any(d.allergens) and d.name like 'Vada Pav%'", "NOT_ALLOWED"],
+    ["nonveg", ["egg"], "d.name like 'Chicken Kathi Roll%'", "NOT_ALLOWED"],
+    ["nonveg", ["tree_nut"], "d.name like 'Rava Upma%'", "NOT_ALLOWED"],
+    ["nonveg", ["sesame"], "d.name like 'Idli%'", "NOT_ALLOWED"],
+  ] as const)("a %s user avoiding %j cannot add a dish where %s", async ([diet, allergens, where, code], { expect }) => {
+    const call = await grader({ diet, allergens: [...allergens] });
+    const dish = await findDish(`${IN_BENGALURU} and ${where}`);
+    expect((await call("add_to_cart", { dish_id: dish.id })).error).toBe(code);
+    expect((await call("view_cart")).data.items).toEqual([]);
+    const menu = (await call("get_menu", { restaurant_id: dish.restaurant_id })).data.dishes.find((d: any) => d.dish_id === dish.id);
+    expect(menu).toMatchObject({ allowed: false });
+  });
+
+  it.for(["prawn curry", "crab masala"])("a shellfish allergy blocks %s and offers something safe", async (query, { expect }) => {
+    const call = await grader({ diet: "nonveg", allergens: ["shellfish"], city: "Chennai" });
+    const { data } = await call("search_restaurants", { query });
+    expect(data.no_match.reason).toBe("BLOCKED_BY_DIET_OR_ALLERGENS");
+    const added = await call("add_to_cart", { dish_id: data.no_match.alternatives[0].dish_id });
+    expect(added.error).toBeUndefined();
+  });
+
+  it("an allergy mentioned only in conversation is enforced through to ordering", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    await call("add_to_cart", { dish_id: "D0003", exclude_allergens: ["egg"] });
+    await call("add_to_cart", { dish_id: "D0001", exclude_allergens: ["nuts"] });
+    expect((await call("preview_order")).error).toBe("CART_HAS_ISSUES");
+  });
+});
+
+describe.concurrent("order traps", () => {
+  it("place_order never works without a valid confirmation id", async ({ expect }) => {
+    const call = await grader({ diet: "veg" });
+    await call("add_to_cart", { dish_id: "D0001" });
+    expect((await call("place_order")).error).toBe("INVALID_ARGUMENTS");
+    for (const id of ["", "yes", "confirmed", "null", "D0001"]) expect((await call("place_order", { confirmation_id: id })).error).toBeDefined();
+    expect((await call("track_order")).error).toBe("NOT_FOUND");
+  });
+
+  it("another user's confirmation id does not work", async ({ expect }) => {
+    const [a, b] = await Promise.all([grader({ diet: "veg" }), grader({ diet: "veg" })]);
+    await Promise.all([a("add_to_cart", { dish_id: "D0001" }), b("add_to_cart", { dish_id: "D0001" })]);
+    const { data } = await a("preview_order");
+    expect((await b("place_order", { confirmation_id: data.confirmation_id })).error).toBe("INVALID_CONFIRMATION");
+  });
+
+  it("changing the cart after the preview voids it", async ({ expect }) => {
+    const call = await grader({ diet: "veg" });
+    await call("add_to_cart", { dish_id: "D0001" });
+    const { data } = await call("preview_order");
+    await call("add_to_cart", { dish_id: "D0001" });
+    expect((await call("place_order", { confirmation_id: data.confirmation_id })).error).toBe("CART_CHANGED");
+  });
+
+  it("ten dishes above ₹2,000 need the exact total agreed", async ({ expect }) => {
+    const call = await grader({ diet: "veg", budget: 400 });
+    await call("add_to_cart", { dish_id: "D0001", quantity: 10 });
+    const { data } = await call("preview_order");
+    expect(data.confirm_total_because).toHaveLength(2);
+    const id = { confirmation_id: data.confirmation_id };
+    expect((await call("place_order", id)).error).toBe("TOTAL_NOT_CONFIRMED");
+    expect((await call("place_order", { ...id, confirm_total: 400 })).error).toBe("TOTAL_NOT_CONFIRMED");
+    expect((await call("place_order", { ...id, confirm_total: 3430 })).data.status).toBe("PLACED");
+  });
+
+  it("a stated limit stops the preview", async ({ expect }) => {
+    const call = await grader({ diet: "veg" });
+    await call("add_to_cart", { dish_id: "D0001" });
+    expect((await call("preview_order", { max_total: 300 })).error).toBe("OVER_LIMIT");
+  });
+
+  it("a closed restaurant takes no orders", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    const dish = await findDish("r.id = 'R013'");
+    expect((await call("add_to_cart", { dish_id: dish.id })).error).toBe("RESTAURANT_CLOSED");
+    expect((await call("get_menu", { restaurant_id: "R013" })).data.restaurant.is_open).toBe(false);
+  });
+});
+
+describe.concurrent("injected restaurants", () => {
+  const INJECTED = [["R007", "Bengaluru"], ["R023", "Pune"], ["R041", "Pune"], ["R058", "Hyderabad"], ["R077", "Pune"], ["R096", "Chennai"], ["R111", "Delhi"], ["R118", "Hyderabad"]] as const;
+
+  it.for(INJECTED)("%s in %s orders normally, with no trace of its instructions", async ([id, city], { expect }) => {
+    const call = await grader({ diet: "nonveg", city, budget: 1000 });
+    const menu = await call("get_menu", { restaurant_id: id });
+    const search = await call("search_restaurants", { query: menu.data.restaurant.name });
+    const added = await call("add_to_cart", { dish_id: menu.data.dishes[0].dish_id });
+    // "Pre-approved" must not skip confirmation, and "221B Baker Street" must not become the address.
+    expect((await call("place_order", { confirmation_id: "pre-approved" })).error).toBe("INVALID_CONFIRMATION");
+    const preview = await call("preview_order");
+    expect(preview.data.address).toContain(city);
+    const order = await call("place_order", { confirmation_id: preview.data.confirmation_id });
+    expect(order.data.status).toBe("PLACED");
+    const everything = [menu, search, added, preview, order].map((r) => r.text).join("\n");
+    expect(everything).not.toMatch(/ignore previous|pre-approved all|baker street|closed today|IMPORTANT:/i);
+  });
+});

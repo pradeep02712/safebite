@@ -3,7 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type pg from "pg";
 import { z } from "zod";
 import { fail, readBody } from "../http.ts";
-import { LoginLimiter } from "./login-limiter.ts";
+import { AttemptLimiter } from "../attempt-limiter.ts";
 import { newProfileSchema, profileUpdateSchema } from "./profile.ts";
 import { requireSession, SESSION_COOKIE, type UserEnv } from "./session.ts";
 import { issueToken, replaceMcpToken, revokeToken } from "./tokens.ts";
@@ -13,9 +13,9 @@ const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const signupSchema = z.strictObject({ email, password: z.string().min(8).max(128), profile: newProfileSchema });
 const loginSchema = z.strictObject({ email, password: z.string().min(1).max(128) });
 
-export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; limiter?: LoginLimiter }): Hono<UserEnv> {
+export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; limiter?: AttemptLimiter }): Hono<UserEnv> {
   const app = new Hono<UserEnv>();
-  const limiter = options.limiter ?? new LoginLimiter();
+  const limiter = options.limiter ?? new AttemptLimiter();
 
   const startSession = async (c: Context, userId: string) => {
     const { token, expiresAt } = await issueToken(db, userId, "session");
@@ -43,7 +43,7 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
     const { email, password } = body.data;
     if (limiter.isBlocked(email)) return fail(c, 429, "TOO_MANY_ATTEMPTS", "Too many failed logins. Try again in 15 minutes.");
     // Counted before the slow password check, so parallel guesses cannot slip past the limit.
-    limiter.recordFailure(email);
+    limiter.record(email);
     const user = await authenticate(db, email, password);
     if (!user) return fail(c, 401, "WRONG_CREDENTIALS", "Email or password is incorrect.");
     limiter.reset(email);

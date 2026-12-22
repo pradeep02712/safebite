@@ -6,7 +6,10 @@ const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set. Copy .env.example to .env.");
 
 const pool = createPool(databaseUrl);
-const app = buildApp(pool, { secureCookies: process.env.NODE_ENV === "production" });
+const app = buildApp(pool, {
+  secureCookies: process.env.NODE_ENV === "production",
+  trustProxy: process.env.TRUST_PROXY === "true",
+});
 
 const port = Number(process.env.PORT ?? 8787);
 const server = serve({ fetch: app.fetch, port }, () => console.log(`SafeBite listening on http://localhost:${port}`));

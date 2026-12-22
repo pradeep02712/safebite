@@ -8,9 +8,9 @@ const LIFETIME_DAYS: Record<TokenKind, number> = { session: 7, mcp: 90 };
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
-export async function issueToken(db: pg.Pool | pg.PoolClient, userId: string, kind: TokenKind): Promise<{ token: string; expiresAt: Date }> {
+export async function issueToken(db: pg.Pool | pg.PoolClient, userId: string, kind: TokenKind, days = LIFETIME_DAYS[kind]): Promise<{ token: string; expiresAt: Date }> {
   const token = `sb_${kind}_${randomBytes(32).toString("base64url")}`;
-  const expiresAt = new Date(Date.now() + LIFETIME_DAYS[kind] * 86_400_000);
+  const expiresAt = new Date(Date.now() + days * 86_400_000);
   await db.query("insert into tokens (hash, user_id, kind, expires_at) values ($1, $2, $3, $4)", [hash(token), userId, kind, expiresAt]);
   return { token, expiresAt };
 }
