@@ -6,7 +6,7 @@ import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply
 import { isPlainYes } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
-import { readStated, type Stated } from "./stated.ts";
+import { carryLimits, readStated, type Limits } from "./stated.ts";
 import { connectTools, type ToolReply, type TwiggyTools } from "./tools.ts";
 import * as wording from "./wording.ts";
 
@@ -52,25 +52,27 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
     const turn = new TurnState(tools, input.message, emit, chat.turns.at(-1)?.user);
     const stated = readStated(input.message);
     const avoiding = [...new Set([...chat.avoiding, ...stated.allergens])];
+    const limits = carryLimits(chat.limits, stated, isPlainYes(input.message) ? refusedLimits(chat.turns.at(-1)?.reply) : []);
     let messages: ModelMessage[];
 
     const buttonPressed = input.confirmation_id !== undefined;
     if (chat.pending && (buttonPressed ? input.confirmation_id === chat.pending.preview.confirmation_id : isPlainYes(input.message))) {
-      await confirm(turn, chat.pending);
+      await confirm(turn, chat.pending, limits);
       messages = [{ role: "assistant", content: turn.text }];
     } else if (buttonPressed) {
       // The button belongs to an older preview, so what it promised may no longer be true.
       turn.say(wording.changedSincePreview(turn.hinglish));
-      await previewAgain(turn);
+      await previewAgain(turn, limits);
       messages = [{ role: "assistant", content: turn.text }];
     } else {
       if (!deps.model) throw new GenieOffline();
-      // Withdrawn before the model runs: if it fails halfway, a later "yes" must not order the old cart.
-      if (chat.pending) await saveChat(deps.pool, userId, { ...chat, pending: null });
+      // Saved before the model runs. If it fails halfway, a later "yes" must not order the old cart, and
+      // allergies and limits in this message must still count.
+      await saveChat(deps.pool, userId, { ...chat, pending: null, avoiding, limits });
       messages = await converse(turn, deps.model, {
-        system: await instructions(deps.pool, userId, avoiding),
+        system: await instructions(deps.pool, userId, avoiding, limits),
         history: modelHistory(chat.turns),
-        stated: { ...stated, allergens: avoiding },
+        rules: { allergens: avoiding, limits },
       });
     }
 
@@ -80,11 +82,21 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
       ...(turn.pending && { preview: turn.pending.preview }),
       ...(turn.order && { order: turn.order }),
     };
-    await saveChat(deps.pool, userId, { turns: [...chat.turns, { user: input.message, reply, messages }], pending: turn.pending, avoiding });
+    await saveChat(deps.pool, userId, { turns: [...chat.turns, { user: input.message, reply, messages }], pending: turn.pending, avoiding, limits: turn.order ? {} : limits });
     return { ...reply, usage: turn.usage };
   } finally {
     await tools.close();
   }
+}
+
+/**
+ * Limits that stopped the last preview. A plain "yes" to the question that followed lifts them. That is safe,
+ * because the order is then previewed, and needs another yes with its total on screen.
+ */
+function refusedLimits(last: Reply | undefined): (keyof Limits)[] {
+  if (!last || last.preview) return [];
+  const refusal = last.tools.findLast((t) => t.name === "preview_order")?.refusal ?? "";
+  return refusal.startsWith("OVER_LIMIT") ? ["max_total"] : refusal.startsWith("TOO_SLOW") ? ["max_eta_minutes"] : [];
 }
 
 class TurnState {
@@ -135,7 +147,7 @@ class TurnState {
 }
 
 /** The user said yes to `pending`. A large total is asked about once more before ordering. */
-async function confirm(turn: TurnState, pending: Pending): Promise<void> {
+async function confirm(turn: TurnState, pending: Pending, limits: Limits): Promise<void> {
   const { preview } = pending;
   const large = preview.confirm_total_because.length > 0;
   if (large && !pending.asked_again) return turn.ask(preview, true);
@@ -147,28 +159,33 @@ async function confirm(turn: TurnState, pending: Pending): Promise<void> {
     turn.say(wording.placed(turn.order, turn.hinglish));
   } else if (/^(CART_CHANGED|CONFIRMATION_EXPIRED|INVALID_CONFIRMATION)\b/.test(result.data)) {
     turn.say(wording.changedSincePreview(turn.hinglish));
-    await previewAgain(turn);
+    await previewAgain(turn, limits);
   } else {
     turn.say(wording.notPlaced(result.data));
   }
 }
 
-async function previewAgain(turn: TurnState): Promise<void> {
-  const result = await turn.call("preview_order", {});
+async function previewAgain(turn: TurnState, limits: Limits): Promise<void> {
+  const result = await turn.call("preview_order", { ...limits });
   if (result.ok) turn.ask(result.data as Preview, false);
   else turn.say(wording.notPlaced(result.data));
 }
 
+interface Rules {
+  allergens: string[];
+  limits: Limits;
+}
+
 /** The user's own words win over what the model passes on: limits only get tighter, allergens only get added. */
-function applyStated(name: string, args: Record<string, unknown>, stated: Stated): Record<string, unknown> {
+function applyRules(name: string, args: Record<string, unknown>, { allergens, limits }: Rules): Record<string, unknown> {
   const result = { ...args };
-  if (["search_restaurants", "add_to_cart"].includes(name) && stated.allergens.length > 0) {
+  if (["search_restaurants", "add_to_cart"].includes(name) && allergens.length > 0) {
     const passed = Array.isArray(args.exclude_allergens) ? args.exclude_allergens : [];
-    result.exclude_allergens = [...new Set([...passed, ...stated.allergens])];
+    result.exclude_allergens = [...new Set([...passed, ...allergens])];
   }
   if (name === "preview_order") {
     for (const key of ["max_total", "max_eta_minutes"] as const) {
-      const limit = stated[key];
+      const limit = limits[key];
       if (limit !== undefined) result[key] = typeof args[key] === "number" ? Math.min(args[key], limit) : limit;
     }
   }
@@ -176,7 +193,7 @@ function applyStated(name: string, args: Record<string, unknown>, stated: Stated
 }
 
 /** Lets the model use the tools until it answers, or until a preview is ready for the user. */
-async function converse(turn: TurnState, model: LanguageModel, context: { system: string; history: ModelMessage[]; stated: Stated }): Promise<ModelMessage[]> {
+async function converse(turn: TurnState, model: LanguageModel, context: { system: string; history: ModelMessage[]; rules: Rules }): Promise<ModelMessage[]> {
   let preview: Preview | null = null;
 
   const run = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
@@ -184,7 +201,7 @@ async function converse(turn: TurnState, model: LanguageModel, context: { system
       return { refused: "The user has not asked to cancel. Ask them first." };
     }
     if (name === "add_to_cart") preview = null;
-    const result = await turn.call(name, applyStated(name, args, context.stated));
+    const result = await turn.call(name, applyRules(name, args, context.rules));
     if (!result.ok) return { refused: result.data };
     if (name === "preview_order") {
       preview = result.data as Preview;

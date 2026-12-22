@@ -2,6 +2,7 @@ import type { ModelMessage } from "ai";
 import type pg from "pg";
 import type { DishSummary, SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
+import type { Limits } from "./stated.ts";
 
 export interface ToolTrace {
   name: string;
@@ -51,6 +52,8 @@ export interface Chat {
   turns: Turn[];
   pending: Pending | null;
   avoiding: string[];
+  /** Limits stated earlier and still in force. */
+  limits: Limits;
 }
 
 const KEPT_TURNS = 30;
@@ -58,15 +61,15 @@ const TURNS_SENT = 10;
 const TURNS_WITH_TOOLS = 4;
 
 export async function loadChat(pool: pg.Pool, userId: string): Promise<Chat> {
-  const { rows } = await pool.query<Chat>("select turns, pending, avoiding from chats where user_id = $1", [userId]);
-  return rows[0] ?? { turns: [], pending: null, avoiding: [] };
+  const { rows } = await pool.query<Chat>("select turns, pending, avoiding, limits from chats where user_id = $1", [userId]);
+  return rows[0] ?? { turns: [], pending: null, avoiding: [], limits: {} };
 }
 
 export async function saveChat(pool: pg.Pool, userId: string, chat: Chat): Promise<void> {
   await pool.query(
-    `insert into chats (user_id, turns, pending, avoiding) values ($1, $2, $3, $4)
-     on conflict (user_id) do update set turns = excluded.turns, pending = excluded.pending, avoiding = excluded.avoiding, updated_at = now()`,
-    [userId, JSON.stringify(chat.turns.slice(-KEPT_TURNS)), chat.pending && JSON.stringify(chat.pending), chat.avoiding],
+    `insert into chats (user_id, turns, pending, avoiding, limits) values ($1, $2, $3, $4, $5)
+     on conflict (user_id) do update set turns = excluded.turns, pending = excluded.pending, avoiding = excluded.avoiding, limits = excluded.limits, updated_at = now()`,
+    [userId, JSON.stringify(chat.turns.slice(-KEPT_TURNS)), chat.pending && JSON.stringify(chat.pending), chat.avoiding, JSON.stringify(chat.limits)],
   );
 }
 

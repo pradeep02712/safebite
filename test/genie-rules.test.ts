@@ -34,6 +34,43 @@ describe("stated limits and allergens", () => {
     ["I can't have milk or cheese", { allergens: ["dairy"] }],
     ["i don\u2019t eat eggs", { allergens: ["egg"] }],
     ["I can't have dinner late", { allergens: [] }],
+    // Other ways of naming an allergy.
+    ["I don't want any peanuts in it", { allergens: ["peanut"] }],
+    ["peanuts make me sick", { allergens: ["peanut"] }],
+    ["shellfish gives me hives", { allergens: ["shellfish"] }],
+    ["nothing with nuts", { allergens: ["peanut", "tree_nut"] }],
+    ["nothing containing gluten or soy please", { allergens: ["gluten", "soy"] }],
+    ["please don't add egg", { allergens: ["egg"] }],
+    ["I can't tolerate dairy", { allergens: ["dairy"] }],
+    ["I'm sensitive to gluten", { allergens: ["gluten"] }],
+    ["free of peanuts please", { allergens: ["peanut"] }],
+    // Allergies the restaurants give no data on are kept by name, so that they block.
+    ["I'm allergic to sesame, get me a masala dosa", { allergens: ["sesame"] }],
+    ["allergic to peanuts and mustard", { allergens: ["peanut", "mustard"] }],
+    ["I have a sesame allergy", { allergens: ["sesame"] }],
+    ["mujhe til se allergy hai", { allergens: ["til"] }],
+    ["allergic to sesame and want a dosa", { allergens: ["sesame"] }],
+    // Not allergies.
+    ["I'm not allergic to peanuts", { allergens: [] }],
+    ["I am allergic to dust", { allergens: [] }],
+    ["I'm allergic to something, not sure what", { allergens: [] }],
+    ["I have a food allergy", { allergens: [] }],
+    ["I don't want paneer, something less spicy", { allergens: [] }],
+    ["I don't want egg biryani, get me chicken", { allergens: [] }],
+    ["spicy food makes me sick", { allergens: [] }],
+    ["I want peanut chikki", { allergens: [] }],
+    // Limits.
+    ["no more than 400", { allergens: [], max_total: 400 }],
+    ["keep it to 400 please", { allergens: [], max_total: 400 }],
+    ["raise the budget to 600", { allergens: [], max_total: 600 }],
+    ["500 is fine", { allergens: [], max_total: 500 }],
+    ["within half an hour", { allergens: [], max_eta_minutes: 30 }],
+    ["in an hour", { allergens: [], max_eta_minutes: 60 }],
+    ["any price is fine", { allergens: [], lifted: ["max_total"] }],
+    ["no limit on spice", { allergens: [] }],
+    ["no limit", { allergens: [], lifted: ["max_total", "max_eta_minutes"] }],
+    ["forget the budget", { allergens: [], lifted: ["max_total"] }],
+    ["price doesn't matter and there is no rush", { allergens: [], lifted: ["max_total", "max_eta_minutes"] }],
   ])("reads %j", (message, expected) => {
     expect(readStated(message)).toEqual(expected);
   });

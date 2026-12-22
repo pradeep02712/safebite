@@ -129,6 +129,12 @@ describe("a model that misbehaves", () => {
     expect(reply.preview).toBeUndefined();
   });
 
+  it("cannot forget an allergy that restaurants give no data on", async () => {
+    const p = await person();
+    const reply = await p.say("I'm allergic to sesame, get me a dosa", scriptedModel({ call: [["add_to_cart", { dish_id: "D0001" }]] }, { say: "I cannot check that." }));
+    expect(reply.tools[0]).toMatchObject({ ok: false, refusal: expect.stringContaining("no data on sesame") });
+  });
+
   it("cannot cancel an order nobody asked to cancel", async () => {
     const p = await person();
     await p.say("a dosa", addAndPreview());
@@ -146,6 +152,76 @@ describe("a model that misbehaves", () => {
     const reply = await p.say("hello", scriptedModel(...(looping as Parameters<typeof scriptedModel>)));
     expect(reply.tools).toHaveLength(8);
     expect(reply.text).toContain("could not finish");
+  });
+});
+
+describe("limits stated earlier in the chat", () => {
+  const refused = (code: string) => ({ ok: false, refusal: expect.stringContaining(code) });
+  /** The model tries to preview without passing any limit on. */
+  const set = (quantity: number) =>
+    scriptedModel({ call: [["add_to_cart", { dish_id: "D0001", quantity, mode: "set" }], ["preview_order", {}]] }, { say: "That is over your limit. Go ahead?" });
+
+  it("still hold in later messages, and the model is told about them", async () => {
+    const p = await person();
+    await p.say("a dosa under 400", set(1));
+    const model = set(2);
+    const reply = await p.say("make it two", model);
+    expect(reply.tools[1]).toMatchObject(refused("OVER_LIMIT"));
+    expect(reply.preview).toBeUndefined();
+    expect(JSON.stringify(model.doStreamCalls[0]!.prompt)).toContain("total up to ₹400");
+  });
+
+  it("hold for delivery time as well", async () => {
+    const p = await person();
+    await p.say("something in 5 minutes", scriptedModel({ say: "Like what?" }));
+    expect((await p.say("a dosa", set(1))).tools[1]).toMatchObject(refused("TOO_SLOW"));
+  });
+
+  it("change when the user gives a new one, or says there is none", async () => {
+    const p = await person();
+    await p.say("a dosa under 400", set(1));
+    expect((await p.say("make it two, up to 700", set(2))).preview!.cart.total).toBe(686);
+    expect((await p.say("make it three", set(3))).tools[1]).toMatchObject(refused("OVER_LIMIT"));
+    expect((await p.say("three please, any price", set(3))).preview!.cart.total).toBe(1029);
+  });
+
+  it("give way when the user says yes to going over, but nothing is ordered until they see the total", async () => {
+    const p = await person();
+    await p.say("a dosa under 400", set(1));
+    await p.say("make it two", set(2));
+    const agreed = await p.say("yes", scriptedModel({ call: [["preview_order", {}]] }));
+    expect(agreed.preview!.cart.total).toBe(686);
+    expect(await p.orders()).toHaveLength(0);
+    expect((await p.say("yes")).order).toMatchObject({ total: 686 });
+  });
+
+  it("are not lifted by a yes to some other question", async () => {
+    const p = await person();
+    await p.say("a dosa under 300", scriptedModel({ say: "A plain one?" }));
+    expect((await p.say("yes", set(1))).tools[1]).toMatchObject(refused("OVER_LIMIT"));
+  });
+
+  it("end with the order", async () => {
+    const p = await person();
+    await p.say("a dosa under 400", set(1));
+    await p.say("yes");
+    expect((await p.say("now two dosas", set(2))).preview!.cart.total).toBe(686);
+  });
+
+  it("survive a model failure, as do allergies", async () => {
+    const p = await person();
+    await expect(p.say("no gluten, under 300", scriptedModel(new Error("model down")))).rejects.toThrow();
+    expect((await p.say("a dosa", set(1))).tools[1]).toMatchObject(refused("OVER_LIMIT"));
+    expect((await p.say("the other one", scriptedModel({ call: [["add_to_cart", { dish_id: "D0003" }]] }, { say: "Sorry." }))).tools[0]).toMatchObject(refused("NOT_ALLOWED"));
+  });
+
+  it("still hold when the cart changed after the preview", async () => {
+    const p = await person();
+    await p.say("a dosa under 400", set(1));
+    await changeCart(pool, p.id, { dish_id: "D0001", quantity: 2, mode: "set" });
+    const reply = await p.say("yes");
+    expect(reply.text).toContain("above the limit of ₹400");
+    expect(await p.orders()).toHaveLength(0);
   });
 });
 

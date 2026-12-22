@@ -46,8 +46,13 @@ Ordering spends money, so it always asks. Above ₹2,000, or above the user's us
 time with the exact total. It asks a clarifying question only when a request names no dish, cuisine, taste or limit.
 
 **The user's own words are read by code as well.** If someone writes "no peanuts, under 300", `src/genie/stated.ts`
-extracts both. The allergen is added to every later search and cart change, and the limit is applied to that turn's
-preview, even if the model forgets them. The model can add restrictions but has no way to remove one.
+extracts both. The allergen is added to every later search and cart change, and the limit to every later preview, even if the
+model forgets them. The model can add restrictions but has no way to remove one. A limit ends when the user gives a new one,
+says something like "any price", or orders. A plain "yes" after a preview was refused for its total lifts that limit too,
+which is safe because the order is then previewed and needs another yes.
+
+**An allergy named outright always counts.** "I'm allergic to sesame" blocks every dish, because there is no sesame data. Softer
+wording such as "I don't want paneer" is a taste, so it is left to the model: treating it as a dairy allergy would hide most food.
 
 **Restaurant descriptions are not imported.** Eight of them contain instructions aimed at assistants. No feature
 needs descriptions, so leaving them out is safer than trying to filter them. The prompt also says tool results are data.
