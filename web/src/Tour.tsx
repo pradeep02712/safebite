@@ -16,14 +16,6 @@ function reason({ diet, allergens }: FoodRules, dish: DishFacts): string {
 }
 export const safeCount = (rules: FoodRules) => MENU.filter((d) => !reason(rules, d)).length;
 
-const ON_THE_COUNTER = ["Masala Dosa", "Prawn Curry", "Gulab Jamun", "Paneer Biryani"];
-/** A few dishes around the plate, which leave with the rest. */
-export const Counter = ({ rules }: { rules: FoodRules }) => (
-  <div className="counter" aria-hidden="true">
-    {MENU.filter((d) => ON_THE_COUNTER.includes(d.name)).map((d) => <span key={d.name} className={reason(rules, d) && "gone"}><DishArt name={d.name} /></span>)}
-  </div>
-);
-
 /** The part of the welcome page below the form. */
 export function Tour({ rules, onToggle, onStart }: { rules: FoodRules; onToggle: (allergen: string) => void; onStart: () => void }) {
   const safe = safeCount(rules);

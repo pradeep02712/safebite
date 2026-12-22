@@ -1,7 +1,7 @@
 import { Component, StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
-import "@fontsource-variable/anek-latin/wdth.css";
+import "@fontsource-variable/urbanist";
 import "@fontsource-variable/anek-devanagari/wght.css";
 import "./styles.css";
 
