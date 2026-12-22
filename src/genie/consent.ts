@@ -15,12 +15,24 @@ const FILLER = new Set([
  * anything extra may change the order, so it goes back to the assistant and a new preview.
  */
 export function isPlainYes(message: string): boolean {
-  if (message.length > 80 || message.includes("?")) return false;
-  const words = message
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ")
-    .replace(PHRASES, "yes")
-    .split(/\s+/)
-    .filter(Boolean);
-  return words.some((w) => AFFIRMATIVE.has(w)) && words.every((w) => AFFIRMATIVE.has(w) || FILLER.has(w));
+  return readAnswer(message) === "yes";
+}
+
+/** Could be a yes, a laugh or a polite goodbye. Worth asking again, never worth ordering on. */
+export const isUnclear = (message: string): boolean => readAnswer(message) === "unclear";
+
+const LAUGHTER = /^(?:(?:ha+|he+|hi+)\s*){2,}h?$|^lol$/;
+const THANKS = new Set(["thanks", "thank"]);
+/** "Ok thanks" often ends a conversation, so with thanks these need a clearer word beside them. */
+const WEAK = new Set(["ok", "okay", "ha", "haa", "theek", "thik", "ठीक"]);
+
+function readAnswer(message: string): "yes" | "unclear" | "other" {
+  if (message.length > 80 || message.includes("?")) return "other";
+  const text = message.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, " ").trim();
+  if (LAUGHTER.test(text)) return "unclear";
+  const words = text.replace(PHRASES, "yes").split(/\s+/).filter(Boolean);
+  if (!words.every((w) => AFFIRMATIVE.has(w) || FILLER.has(w))) return "other";
+  const yes = words.filter((w) => AFFIRMATIVE.has(w));
+  if (words.some((w) => THANKS.has(w)) && yes.every((w) => WEAK.has(w))) return "unclear";
+  return yes.length > 0 ? "yes" : "other";
 }

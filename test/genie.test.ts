@@ -40,6 +40,16 @@ describe("ordering", () => {
     expect(await p.orders()).toHaveLength(1);
   });
 
+  it("asks again instead of ordering when a reply is unclear", async () => {
+    const p = await person();
+    await p.say("a dosa please", addAndPreview());
+    const again = await p.say("ha ha"); // No model is needed.
+    expect(again.text).toMatch(/I want to be sure.*Shall I place it\?/s);
+    expect(again.preview!.cart.total).toBe(343);
+    expect(await p.orders()).toHaveLength(0);
+    expect((await p.say("yes")).order).toMatchObject({ total: 343 });
+  });
+
   it("asks twice above ₹2,000 or the usual budget", async () => {
     const p = await person({ budget: 400 });
     await p.say("ten dosas", addAndPreview(10));

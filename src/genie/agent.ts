@@ -3,7 +3,7 @@ import type pg from "pg";
 import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
 import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace } from "./chat-store.ts";
-import { isPlainYes } from "./consent.ts";
+import { isPlainYes, isUnclear } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
 import { carryLimits, readStated, type Limits } from "./stated.ts";
@@ -58,6 +58,10 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
     const buttonPressed = input.confirmation_id !== undefined;
     if (chat.pending && (buttonPressed ? input.confirmation_id === chat.pending.preview.confirmation_id : isPlainYes(input.message))) {
       await confirm(turn, chat.pending, limits);
+      messages = [{ role: "assistant", content: turn.text }];
+    } else if (chat.pending && !buttonPressed && isUnclear(input.message)) {
+      turn.say(wording.unclear(turn.hinglish));
+      await previewAgain(turn, limits);
       messages = [{ role: "assistant", content: turn.text }];
     } else if (buttonPressed) {
       // The button belongs to an older preview, so what it promised may no longer be true.
@@ -115,7 +119,7 @@ class TurnState {
     previousMessage = "",
   ) {
     // "ok" and the Confirm button have no language of their own, so they keep the one in use.
-    this.hinglish = wording.isHinglish(isPlainYes(message) ? `${message} ${previousMessage}` : message);
+    this.hinglish = wording.isHinglish(isPlainYes(message) || isUnclear(message) ? `${message} ${previousMessage}` : message);
   }
 
   say(delta: string): void {

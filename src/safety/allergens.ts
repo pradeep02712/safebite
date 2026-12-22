@@ -7,13 +7,15 @@ const isAllergen = (value: string): value is Allergen => (ALLERGENS as readonly 
 /** Everyday words mapped to labels. Vague words map to every label they could mean. */
 const SYNONYMS: Record<string, readonly Allergen[]> = {
   milk: ["dairy"], lactose: ["dairy"], cheese: ["dairy"], paneer: ["dairy"], butter: ["dairy"], ghee: ["dairy"], curd: ["dairy"], cream: ["dairy"],
-  wheat: ["gluten"], maida: ["gluten"],
-  soya: ["soy"], tofu: ["soy"],
-  groundnut: ["peanut"], moongphali: ["peanut"],
+  doodh: ["dairy"], dudh: ["dairy"], dahi: ["dairy"], makhan: ["dairy"],
+  wheat: ["gluten"], maida: ["gluten"], atta: ["gluten"], gehun: ["gluten"], gehu: ["gluten"],
+  soya: ["soy"], tofu: ["soy"], soybean: ["soy"], soyabean: ["soy"],
+  groundnut: ["peanut"], moongphali: ["peanut"], moongfali: ["peanut"], mungphali: ["peanut"], mungfali: ["peanut"], mumfali: ["peanut"], singdana: ["peanut"],
   nut: ["peanut", "tree_nut"],
-  treenut: ["tree_nut"], cashew: ["tree_nut"], almond: ["tree_nut"], walnut: ["tree_nut"], pistachio: ["tree_nut"], kaju: ["tree_nut"], badam: ["tree_nut"],
+  treenut: ["tree_nut"], cashew: ["tree_nut"], almond: ["tree_nut"], walnut: ["tree_nut"], pistachio: ["tree_nut"], kaju: ["tree_nut"], badam: ["tree_nut"], akhrot: ["tree_nut"], pista: ["tree_nut"],
   anda: ["egg"],
-  prawn: ["shellfish"], shrimp: ["shellfish"], crab: ["shellfish"], lobster: ["shellfish"],
+  prawn: ["shellfish"], shrimp: ["shellfish"], crab: ["shellfish"], lobster: ["shellfish"], jhinga: ["shellfish"], jheenga: ["shellfish"], kekda: ["shellfish"],
+  machli: ["fish"], machhli: ["fish"], machhi: ["fish"],
   seafood: ["shellfish", "fish"],
 };
 

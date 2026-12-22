@@ -29,6 +29,9 @@ export const placed = (order: Order, hinglish: boolean): string =>
 export const changedSincePreview = (hinglish: boolean): string =>
   hinglish ? "Preview ke baad kuch badal gaya, isliye order nahi kiya. " : "Something changed since that preview, so I did not order it. ";
 
+export const unclear = (hinglish: boolean): string =>
+  hinglish ? "Order karne se pehle pakka kar loon. " : "I want to be sure before I order. ";
+
 export const notPlaced = (reason: string): string => `I could not place this order. ${reason.replace(/^[A-Z_]+: /, "")}`;
 
 export const STUCK = "I could not finish that. Could you tell me the dish or cuisine you want in a few words?";

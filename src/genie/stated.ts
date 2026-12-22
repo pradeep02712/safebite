@@ -17,6 +17,20 @@ const BEFORE = /\b(?:no|without|avoid|free (?:of|from)|(?:can't|cant|cannot|can 
 const AFTER = /\b([a-z]+(?:[ _][a-z]+)?)(?:[ -]free\b| allergy\b| allergic\b| se allergy\b| ki allergy\b| nahi\b| nahin\b| mat\b| ke bina\b)/g;
 const CONNECTORS = new Set(["and", "or", "aur", "ya", "any", "to", "se", "both"]);
 
+/**
+ * Voice input in Hindi arrives in Devanagari. The words that carry an allergy or a limit are written in Latin
+ * letters first, so the patterns here read both. Other words are left alone.
+ */
+const FROM_DEVANAGARI = new Map(
+  Object.entries({
+    मूंगफली: "moongphali", मूँगफली: "moongphali", दूध: "doodh", दही: "dahi", मक्खन: "makhan", घी: "ghee", पनीर: "paneer", गेहूं: "gehun", गेहूँ: "gehun", मैदा: "maida",
+    सोया: "soya", काजू: "kaju", बादाम: "badam", अखरोट: "akhrot", पिस्ता: "pista", अंडा: "anda", अंडे: "anda", अण्डा: "anda", झींगा: "jhinga", मछली: "machli",
+    एलर्जी: "allergy", एलर्जिक: "allergic", से: "se", की: "ki", के: "ke", का: "ka", और: "aur", या: "ya", नहीं: "nahi", मत: "mat", बिना: "bina",
+    अंदर: "andar", अन्दर: "andar", कम: "kam", नीचे: "neeche", रुपये: "rupaye", रुपए: "rupaye", मिनट: "minute", में: "mein",
+  }).map(([hindi, latin]) => [hindi.normalize("NFC"), latin]),
+);
+const inLatin = (text: string) => text.normalize("NFC").replace(/[\p{Script=Devanagari}\p{M}]+/gu, (word) => FROM_DEVANAGARI.get(word) ?? word);
+
 /** Reads a list such as "peanuts, soy and tree nuts" until the first word that is not an allergen. */
 function leadingAllergens(text: string): string[] {
   const words = text.split(/[\s,/&]+/).filter(Boolean);
@@ -36,7 +50,7 @@ function leadingAllergens(text: string): string[] {
 const DECLINED =
   /\b(?:(?:don't|dont|do not|can't|cant|cannot|can not|never)\s+(?:want|like|need|add|put|use|include|tolerate|touch|digest)|(?:nothing|not anything)\s+(?:with|containing|that has)|sensitive to|react to|reaction to)\s+((?:(?:any|the|tree|and|or)\s+)*[a-z]+(?:(?:\s*,\s*|\s+(?:and|or)\s+)(?:any\s+)?(?:tree\s+)?[a-z]+)*)(?=\s*(?:[.,;!?]|$|\s(?:in|on|at|please|pls|because|but|so|as|get|give)\b))/g;
 /** Also names of dishes and ingredients. Not wanting paneer today is a taste, and must not rule out all dairy. */
-const ALSO_A_TASTE = /\b(?:paneer|cheese|butter|ghee|curd|cream|tofu|prawns?|shrimps?|crabs?|lobsters?)\b/;
+const ALSO_A_TASTE = /\b(?:paneer|cheese|butter|ghee|curd|cream|tofu|prawns?|jhinga|shrimps?|crabs?|lobsters?)\b/;
 const MAKES_ILL = /\b((?:tree )?[a-z]+)\s+(?:makes?|gives?)\s+me\s+(?:feel\s+)?(?:(?:very|really|so|a)\s+)*(?:sick|ill|unwell|itchy|hives|rash|rashes)\b/g;
 
 // An allergy named outright. When there is no data on it, it is kept by name, and the safety rules then block.
@@ -82,7 +96,7 @@ const ANY_PRICE =
 const ANY_TIME = /\b(?:no (?:rush|hurry)|any ?time|time (?:does not|doesn't|doesnt) matter|take your time)\b/;
 
 export function readStated(message: string): Stated {
-  const text = message.toLowerCase().replace(/\u2019/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const text = inLatin(message.toLowerCase()).replace(/\u2019/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1");
   const allergens = new Set<string>();
   const add = (labels: readonly string[]) => labels.forEach((a) => allergens.add(a));
   for (const m of text.matchAll(ALLERGIC_TO)) add(namedAllergies(m[1]!));

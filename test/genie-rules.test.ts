@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isPlainYes } from "../src/genie/consent.ts";
+import { isPlainYes, isUnclear } from "../src/genie/consent.ts";
 import { costUsd } from "../src/genie/pricing.ts";
 import { readStated } from "../src/genie/stated.ts";
 
 describe("plain yes", () => {
   it.each(["yes", "Yes!", "yes please", "ok", "Okay, place the order", "sure, go ahead", "place it", "haan", "Haan ji", "haan kar do",
-    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it"])("%s agrees", (m) => {
+    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it", "yes thanks", "haan haan", "ok good", "ok place it, thanks", "ha"])("%s agrees", (m) => {
     expect(isPlainYes(m)).toBe(true);
   });
 
@@ -14,6 +14,11 @@ describe("plain yes", () => {
     "never do it", "mat kar do", "yes ".repeat(40)])("%s does not", (m) => {
     expect(isPlainYes(m)).toBe(false);
   });
+});
+
+it("asks again when a reply may be a yes, a laugh or a goodbye", () => {
+  for (const m of ["ha ha", "haha", "Ha ha ha!", "hehe", "lol", "ok thanks", "ok thank you", "thanks", "theek hai thanks"]) expect([m, isUnclear(m), isPlainYes(m)]).toEqual([m, true, false]);
+  for (const m of ["yes", "yes thanks", "haan", "no thanks", "ok cancel", "a dosa please", "thanks, add a coke", ""]) expect([m, isUnclear(m)]).toEqual([m, false]);
 });
 
 describe("stated limits and allergens", () => {
@@ -50,6 +55,16 @@ describe("stated limits and allergens", () => {
     ["I have a sesame allergy", { allergens: ["sesame"] }],
     ["mujhe til se allergy hai", { allergens: ["til"] }],
     ["allergic to sesame and want a dosa", { allergens: ["sesame"] }],
+    // Hindi, in either script.
+    ["mujhe moongfali se allergy hai", { allergens: ["peanut"] }],
+    ["moongfali allergy", { allergens: ["peanut"] }],
+    ["mungfali nahi", { allergens: ["peanut"] }],
+    ["doodh se allergy hai", { allergens: ["dairy"] }],
+    ["bina kaju aur badam ke", { allergens: ["tree_nut"] }],
+    ["मुझे मूंगफली से एलर्जी है", { allergens: ["peanut"] }],
+    ["बिना दूध के, 300 के अंदर", { allergens: ["dairy"], max_total: 300 }],
+    ["अंडा मत डालना", { allergens: ["egg"] }],
+    ["मुझे डोसा चाहिए", { allergens: [] }],
     // Not allergies.
     ["I'm not allergic to peanuts", { allergens: [] }],
     ["I am allergic to dust", { allergens: [] }],
