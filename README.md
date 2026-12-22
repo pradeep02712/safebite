@@ -25,6 +25,23 @@ npm run dev
 
 Open http://localhost:8787 and choose **Try it now**, which needs no account. `GET /healthz` reports whether the database is reachable.
 
+## Deploy
+
+`railway.json` and the `Dockerfile` are ready for [Railway](https://railway.com):
+
+1. Create a project from this GitHub repository and add a PostgreSQL database to it.
+2. Set these variables on the app service:
+
+   | Variable | Value |
+   |---|---|
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+   | `GEMINI_API_KEY` | your key |
+   | `TRUST_PROXY` | `true` |
+
+3. Under Networking, generate a public domain.
+
+The container creates the tables and loads the dataset each time it starts. Railway sets `PORT`.
+
 ## Connect an assistant over MCP
 
 The endpoint is `/mcp` (Streamable HTTP). Each user has their own bearer token.
