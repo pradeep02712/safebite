@@ -1,7 +1,6 @@
 import { createMcpHandler, type AuthInfo, type McpServerFactory } from "@modelcontextprotocol/server";
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { normalizeToolCall } from "./mcp/aliases.ts";
 
@@ -14,6 +13,21 @@ export interface AppDeps {
   /** Throws when a dependency such as the database is unavailable. */
   checkHealth: () => Promise<void>;
 }
+
+/**
+ * Browsers always send Origin on requests that change data, so one naming another host is refused.
+ * Only hosts are compared, because an HTTPS proxy in front of us makes our own scheme look like http.
+ */
+const sameSiteOnly: MiddlewareHandler = async (c, next) => {
+  const origin = c.req.header("origin");
+  if (origin !== undefined && !["GET", "HEAD", "OPTIONS"].includes(c.req.method)) {
+    const host = c.req.header("host") ?? new URL(c.req.url).host;
+    if (!URL.canParse(origin) || new URL(origin).host !== host) {
+      return c.json({ error: "REFUSED", message: "Requests from other websites are not allowed." }, 403);
+    }
+  }
+  await next();
+};
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
@@ -40,7 +54,7 @@ export function createApp(deps: AppDeps): Hono {
 
   if (deps.api) {
     // Cookies authenticate /api, so requests started by other websites are refused.
-    app.use("/api/*", csrf(), bodyLimit({ maxSize: 64 * 1024 }));
+    app.use("/api/*", sameSiteOnly, bodyLimit({ maxSize: 64 * 1024 }));
     app.route("/api", deps.api);
   }
 

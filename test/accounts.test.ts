@@ -154,9 +154,24 @@ describe.concurrent("user separation", () => {
     expect((await Promise.all(tokens.map(mcpStatus))).filter((s) => s === 400)).toHaveLength(1);
   });
 
-  it("refuses requests sent from another website", async () => {
+  const requestToken = async (headers: Record<string, string>) => {
     const { cookie } = await signup();
-    const res = await send("POST", "/mcp-token", undefined, cookie, { "Content-Type": "text/plain", Origin: "https://evil.example" });
-    expect(res.status).toBe(403);
+    return (await app.request("http://safebite.example/api/mcp-token", { method: "POST", headers: { Host: "safebite.example", Cookie: cookie, ...headers } })).status;
+  };
+
+  it.each([
+    ["another website", { Origin: "https://evil.example" }],
+    ["another website sending JSON", { Origin: "https://evil.example", "Content-Type": "application/json" }],
+    ["a sandboxed page", { Origin: "null" }],
+    ["a lookalike host", { Origin: "https://safebite.example.evil.example" }],
+  ])("refuses requests from %s", async (_name, headers) => {
+    expect(await requestToken(headers)).toBe(403);
+  });
+
+  it.each([
+    ["a script that sends no origin or content type", {}],
+    ["our own page behind an HTTPS proxy", { Origin: "https://safebite.example" }],
+  ])("accepts requests from %s", async (_name, headers) => {
+    expect(await requestToken(headers)).toBe(201);
   });
 });
