@@ -41,6 +41,10 @@ Open http://localhost:8787 and choose **Try it now**, which needs no account. `G
 
 3. Under Networking, generate a public domain.
 
+A free Gemini key allows 500 requests a day to the main model, and one food request uses about 3 or 4. That is roughly 150
+food requests a day for the whole site. When it runs out, Genie says it is busy, and ordering through MCP still works.
+Turn on billing for the key to raise the limit.
+
 The container creates the tables and loads the dataset each time it starts. Railway sets `PORT`.
 
 ## Connect an assistant over MCP
@@ -122,6 +126,9 @@ Every reply is in [evals/results](evals/results).
 - The 40 sample intents contain 13 different sentences, repeated with different profiles.
 - The fixes were made after seeing these same cases, so 100% is not a prediction for new requests.
 - Model output varies between runs, and each column is a single run.
+- Both runs are from before group orders were added, which also added a section to Genie's instructions. A rerun after that
+  stopped when the free tier's daily limit ran out: all 32 sample intents that got an answer passed, and the harder cases
+  were not reached.
 - Both runs used a free-tier key while Google reported high demand. Most of the latency is waiting for the model or for the
   switch to the backup. The tools themselves answer in under 0.1 s.
 - The judge is code. It checks dishes, totals, consent and whether Genie asked, not how pleasant the wording is.
