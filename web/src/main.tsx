@@ -1,6 +1,8 @@
 import { Component, StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import "@fontsource-variable/anek-latin/wdth.css";
+import "@fontsource-variable/anek-devanagari/wght.css";
 import "./styles.css";
 
 /** Shows a way back instead of a blank page if something unexpected breaks. The chat is saved on the server. */

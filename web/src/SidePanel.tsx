@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Cart, type Group, type Order, type User } from "./api.ts";
+import { DishName } from "./Bill.tsx";
 import { GroupCard } from "./GroupCard.tsx";
-import { describeRules, fromUser, ProfileFields, toProfile } from "./ProfileFields.tsx";
+import { describeRules, DietField, fromUser, markFor, PlaceFields, Thali, toProfile, type ProfileForm } from "./ProfileFields.tsx";
+import { Mark } from "./marks.tsx";
 import { STAGES } from "./stages.ts";
 
 interface Props {
@@ -51,9 +53,9 @@ function Tracker({ initial, onChange }: { initial: Order; onChange: () => void }
   const reached = stages.findIndex(([s]) => s === order.status);
 
   return (
-    <section className="card">
+    <section className="bill">
       <h2>{order.restaurant.name}</h2>
-      <p className="small">₹{order.total} · {order.order_id}</p>
+      <p className="small">₹{order.total}, order {order.order_id}</p>
       {order.status === "CANCELLED" ? (
         <p className="refused">Cancelled</p>
       ) : (
@@ -72,7 +74,7 @@ function Tracker({ initial, onChange }: { initial: Order; onChange: () => void }
 function split(order: Order): string {
   const shares = new Map<string, number>();
   for (const i of order.items) shares.set(i.for ?? "Shared", (shares.get(i.for ?? "Shared") ?? 0) + i.line_total);
-  return [...shares].map(([who, amount]) => `${who} ₹${amount}`).join(" · ");
+  return [...shares].map(([who, amount]) => `${who} ₹${amount}`).join(", ");
 }
 
 function CartCard({ cart, onChange }: { cart: Cart | undefined; onChange: () => void }) {
@@ -82,17 +84,16 @@ function CartCard({ cart, onChange }: { cart: Cart | undefined; onChange: () => 
     api("POST", "/cart/items", { dish_id, quantity, mode: "set" }).then(onChange, (err: Error) => setError(err.message));
   };
   return (
-    <section className="card">
-      <h2>Cart</h2>
+    <section className="bill">
+      <h2>{cart?.restaurant?.name ?? "Your cart"}</h2>
       {!cart || cart.items.length === 0 ? (
-        <p className="small">Empty. Dishes Genie picks appear here.</p>
+        <p className="small">Nothing in it yet. Dishes Genie picks appear here.</p>
       ) : (
         <>
-          <p className="small">{cart.restaurant!.name}</p>
           <ul className="cart">
             {cart.items.map((i) => (
               <li key={`${i.dish_id} ${i.for}`}>
-                <span>{i.name}{i.for && <><br /><span className="small">for {i.for}</span></>}</span>
+                <DishName item={i} />
                 {i.for ? <span>{i.quantity}</span> : <span className="stepper">
                   <button aria-label={`One less ${i.name}`} onClick={() => set(i.dish_id, i.quantity - 1)}>−</button>
                   {i.quantity}
@@ -117,6 +118,7 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState("");
 
+  const change = (part: Partial<ProfileForm>) => setForm((f) => ({ ...f, ...part }));
   const save = async (e: FormEvent) => {
     e.preventDefault();
     try {
@@ -135,19 +137,21 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
     return (
       <section className="card">
         <h2>Your food rules</h2>
-        <p>{describeRules(user)}</p>
-        <p className="small">{user.city}{user.budget !== null && ` · usually under ₹${user.budget}`}</p>
-        <button className="quiet" onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Edit</button>
+        <p className="rules"><Mark type={markFor(user.diet)} silent /> {describeRules(user)}</p>
+        <p className="small">Delivering in {user.city}{user.budget !== null && `, usually under ₹${user.budget}`}</p>
+        <button className="quiet" onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Change rules</button>
       </section>
     );
   }
   return (
     <form className="card" onSubmit={save}>
       <h2>Your food rules</h2>
-      <ProfileFields value={form} onChange={setForm} withAddress />
+      <DietField value={form} onChange={change} />
+      <Thali value={form} onChange={change} />
+      <PlaceFields value={form} onChange={change} withAddress />
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="row">
-        <button className="primary">Save</button>
+      <div className="actions">
+        <button className="primary">Save rules</button>
         <button type="button" className="quiet" onClick={() => setEditing(false)}>Cancel</button>
       </div>
     </form>
@@ -162,9 +166,9 @@ function ConnectCard() {
     api<{ token: string }>("POST", "/mcp-token").then((r) => setToken(r.token), (err: Error) => setError(err.message));
   };
   return (
-    <section className="card">
-      <h2>Use another assistant</h2>
-      <p className="small">Any MCP app can order for you under the same food rules.</p>
+    <details className="card">
+      <summary>Use another assistant</summary>
+      <p className="small">Claude or any other MCP app can order for you, under the same food rules.</p>
       {token ? (
         <>
           <label>Address<input readOnly value={`${location.origin}/mcp`} onFocus={(e) => e.target.select()} /></label>
@@ -178,6 +182,6 @@ function ConnectCard() {
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
-    </section>
+    </details>
   );
 }

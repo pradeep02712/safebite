@@ -60,7 +60,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   return (
     <div className="home">
       <header className="topbar">
-        <span className="brand"><img src="/icon.svg" alt="" width="28" height="28" /> SafeBite</span>
+        <span className="brand"><img src="/icon.svg" alt="" width="30" height="30" /> SafeBite</span>
         <button className="link" onClick={logOut}>Log out</button>
       </header>
       {problem && <p className="notice" role="alert">{problem}</p>}

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, type GroupDish, type GroupView } from "./api.ts";
-import { describeRules, emptyFood, FoodFields } from "./ProfileFields.tsx";
+import { DishName } from "./Bill.tsx";
+import { Mark } from "./marks.tsx";
+import { describeRules, DietField, emptyFood, markFor, Thali } from "./ProfileFields.tsx";
 import { STAGES } from "./stages.ts";
 
 const REFRESH_MS = 4000;
@@ -33,7 +35,7 @@ export function Join({ code }: { code: string }) {
   const onJoined = (t: string) => { localStorage.setItem(storageKey, t); setToken(t); };
   return (
     <div className="join">
-      <span className="brand"><img src="/icon.svg" alt="" width="28" height="28" /> SafeBite</span>
+      <header className="topbar"><span className="brand"><img src="/icon.svg" alt="" width="30" height="30" /> SafeBite</span></header>
       {problem && <p className="error" role="alert">{problem}</p>}
       {ended ? <p>{ended}</p>
         : !view ? <p className="small">Loading…</p>
@@ -49,6 +51,7 @@ function JoinForm({ view, path, onJoined }: { view: GroupView; path: string; onJ
   const [food, setFood] = useState(emptyFood);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const change = (part: Partial<typeof food>) => setFood((f) => ({ ...f, ...part }));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -64,11 +67,12 @@ function JoinForm({ view, path, onJoined }: { view: GroupView; path: string; onJ
     <>
       <h1>Add your food to a friend’s order</h1>
       <p>{view.restaurant ? `Ordering from ${view.restaurant} in ${view.city}.` : `Ordering in ${view.city}. The first dish anyone adds sets the restaurant.`}</p>
-      <form className="card" onSubmit={(e) => void submit(e)}>
+      <form className="setup" onSubmit={(e) => void submit(e)}>
         <label>Your name<input required maxLength={20} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <FoodFields value={food} onChange={(change) => setFood({ ...food, ...change })} />
+        <DietField value={food} onChange={change} />
+        <Thali value={food} onChange={change} />
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="primary" disabled={busy}>Join the order</button>
+        <button className="primary big" disabled={busy}>Join the order</button>
         <p className="small">Your friend sees your name and food rules, and pays for the order. Allergen data comes from restaurants. If a reaction could be serious, check with the restaurant too.</p>
       </form>
     </>
@@ -104,12 +108,12 @@ function Picker({ view, path, token, onView }: { view: GroupView; path: string; 
   return (
     <>
       <h1>{view.restaurant ?? `What would you like, ${you.name}?`}</h1>
-      <p className="safe">Checked for you: {describeRules(you)}. Dishes with anyone’s allergens are left out.</p>
-      <section className="card">
+      <p className="rules"><Mark type={markFor(you.diet)} silent /> {describeRules(you)}. Dishes with anyone’s allergens are left out.</p>
+      <section className="bill">
         <h2>Your food</h2>
         {mine.length === 0 ? <p className="small">Nothing yet. Add a dish below.</p> : (
           <>
-            <ul className="cart">{mine.map((i) => <li key={i.dish_id}><span>{i.name}</span><Stepper name={i.name} count={i.quantity} onSet={(n) => set(i.dish_id, n)} /><span>₹{i.line_total}</span></li>)}</ul>
+            <ul className="cart">{mine.map((i) => <li key={i.dish_id}><DishName item={{ ...i, for: undefined }} /><Stepper name={i.name} count={i.quantity} onSet={(n) => set(i.dish_id, n)} /><span>₹{i.line_total}</span></li>)}</ul>
             <p className="total"><span>Your share</span><span>₹{mine.reduce((sum, i) => sum + i.line_total, 0)}</span></p>
           </>
         )}
@@ -122,7 +126,7 @@ function Picker({ view, path, token, onView }: { view: GroupView; path: string; 
         <ul className="dishes">
           {found.dishes.map((d) => (
             <li key={d.dish_id}>
-              <span>{d.name}<br /><span className="small">₹{d.price}{d.spice_level >= 3 && " · spicy"}{!view.restaurant && ` · ${d.restaurant}`}</span></span>
+              <DishName item={d} note={`₹${d.price}${d.spice_level >= 3 ? ", spicy" : ""}${view.restaurant ? "" : `, ${d.restaurant}`}`} />
               {count(d.dish_id) > 0
                 ? <Stepper name={d.name} count={count(d.dish_id)} onSet={(n) => set(d.dish_id, n)} />
                 : <button aria-label={`Add ${d.name}`} onClick={() => set(d.dish_id, 1)}>Add</button>}
@@ -151,9 +155,9 @@ function Placed({ view }: { view: GroupView }) {
   return (
     <>
       <h1>{view.order!.status === "CANCELLED" ? "This order was cancelled" : "The order is placed"}</h1>
-      <section className="card">
+      <section className="bill">
         <h2>{view.restaurant}</h2>
-        {view.order!.status !== "CANCELLED" && <p aria-live="polite"><strong>{STAGES[view.order!.status]}</strong> · about {view.order!.eta_minutes} minutes in all</p>}
+        {view.order!.status !== "CANCELLED" && <p aria-live="polite"><strong>{STAGES[view.order!.status]}</strong>, about {view.order!.eta_minutes} minutes in all</p>}
         {mine.map((i) => <p key={i.dish_id}>{i.quantity} × {i.name}</p>)}
         {mine.length > 0 && <p className="total"><span>Your share</span><span>₹{mine.reduce((sum, i) => sum + i.line_total, 0)}</span></p>}
       </section>

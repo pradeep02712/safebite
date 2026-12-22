@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, chat, type Preview, type Reply, type SavedChat, type ToolTrace, type User } from "./api.ts";
+import { DishName } from "./Bill.tsx";
 import { useVoice } from "./voice.ts";
 
 interface Message {
@@ -65,7 +66,8 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
           setPending({ confirmation_id: event.preview.confirmation_id, second_ask: event.second_ask });
         } else if (event.type === "order") updateReply((r) => ({ ...r, order: event.order }));
         else if (event.type === "error") update(({ running: _, ...m }) => ({ ...m, error: event.message }));
-        else update((m) => ({ ...m, stats: `${(event.ms / 1000).toFixed(1)} s${event.usage.cost_usd ? ` · $${event.usage.cost_usd.toFixed(4)}` : ""}` }));
+        // Confirmations are handled by code and take no noticeable time.
+        else if (event.ms >= 100) update((m) => ({ ...m, stats: `${(event.ms / 1000).toFixed(1)} s${event.usage.cost_usd ? `, $${event.usage.cost_usd.toFixed(4)}` : ""}` }));
       });
     } catch (err) {
       update(({ running: _, ...m }) => ({ ...m, error: (err as Error).message }));
@@ -148,7 +150,7 @@ function Trace({ tools, running }: { tools: ToolTrace[]; running: string | undef
     <details className="trace">
       <summary>
         {running ? `${TOOL_NAMES[running]?.[0] ?? running}…` : `${tools.length} ${tools.length === 1 ? "step" : "steps"}`}
-        {!running && refused > 0 && <span className="refused"> · {refused} refused by rules</span>}
+        {!running && refused > 0 && <span className="refused">, {refused} refused by rules</span>}
       </summary>
       <ol>
         {tools.map((t, i) => (
@@ -165,13 +167,13 @@ function Trace({ tools, running }: { tools: ToolTrace[]; running: string | undef
 function PreviewCard({ preview, active, secondAsk, onConfirm }: { preview: Preview; active: boolean; secondAsk: boolean; onConfirm: (label: string) => void }) {
   const { cart } = preview;
   return (
-    <div className={`preview${active ? "" : " past"}`}>
-      <strong>{cart.restaurant!.name}</strong>
-      <ul>{cart.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><span>{i.quantity} × {i.name}{i.for && <span className="small"> for {i.for}</span>}</span><span>₹{i.line_total}</span></li>)}</ul>
+    <div className={`bill preview${active ? "" : " past"}`}>
+      <h2>{cart.restaurant!.name}</h2>
+      <ul>{cart.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><DishName item={i} count /><span>₹{i.line_total}</span></li>)}</ul>
       <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
-      <p className="small">About {cart.eta_minutes} minutes · {preview.address}</p>
+      <p className="small">About {cart.eta_minutes} minutes to {preview.address}</p>
       {cart.avoiding.length > 0 && <p className="safe">Checked: no {cart.avoiding.map((a) => a.replace("_", " ")).join(", no ")} listed</p>}
-      {active && <button className="primary" onClick={() => onConfirm("Yes, place it")}>{secondAsk ? `Yes, pay exactly ₹${cart.total}` : `Place order · ₹${cart.total}`}</button>}
+      {active && <button className="primary" onClick={() => onConfirm("Yes, place it")}>{secondAsk ? `Yes, pay exactly ₹${cart.total}` : `Place order for ₹${cart.total}`}</button>}
     </div>
   );
 }
