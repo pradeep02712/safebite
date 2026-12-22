@@ -7,7 +7,7 @@ export interface Stated {
   max_eta_minutes?: number;
 }
 
-const BEFORE = /\b(?:no|without|avoid|allergic to|allergy to|intolerant to|allergy of|bina)\s+((?:[a-z_-]+[\s,/&]*){1,8})/g;
+const BEFORE = /\b(?:no|without|avoid|allergic to|allergy to|intolerant to|allergy of|(?:can't|cant|cannot|can not|don't|dont|do not|must not) (?:have|eat)|bina)\s+((?:[a-z_-]+[\s,/&]*){1,8})/g;
 const AFTER = /\b([a-z]+(?:[ _][a-z]+)?)(?:[ -]free\b| allergy\b| allergic\b| se allergy\b| ki allergy\b| nahi\b| nahin\b| mat\b| ke bina\b)/g;
 const CONNECTORS = new Set(["and", "or", "aur", "ya", "any", "to", "se", "both"]);
 
@@ -31,7 +31,7 @@ const AMOUNT_HINDI = /(?:₹|\brs\.?|\binr)?\s*\b(\d{2,6})\s*(?:₹|rs\.?|rupees
 const MINUTES = /\b(?:in|within|under|below|less than|max|maximum|up ?to)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:max|ke andar|mein|me)\b/;
 
 export function readStated(message: string): Stated {
-  const text = message.toLowerCase().replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const text = message.toLowerCase().replace(/\u2019/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1");
   const allergens = new Set<string>();
   for (const m of text.matchAll(BEFORE)) leadingAllergens(m[1]!).forEach((a) => allergens.add(a));
   for (const m of text.matchAll(AFTER)) {

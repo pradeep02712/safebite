@@ -31,6 +31,9 @@ describe("stated limits and allergens", () => {
     ["egg fried rice please", { allergens: [] }],
     ["order 10 paneer biryanis for the office", { allergens: [] }],
     ["no onion please", { allergens: [] }],
+    ["I can't have milk or cheese", { allergens: ["dairy"] }],
+    ["i don\u2019t eat eggs", { allergens: ["egg"] }],
+    ["I can't have dinner late", { allergens: [] }],
   ])("reads %j", (message, expected) => {
     expect(readStated(message)).toEqual(expected);
   });

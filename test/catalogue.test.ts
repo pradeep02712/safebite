@@ -129,3 +129,14 @@ describe("menus", () => {
     await expect(getMenu(pool, shopper, "R999")).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
+
+it("offers the closest safe dishes, and says they miss a limit, when nothing fits every filter", async () => {
+  // Hyderabad sells no desserts, and nothing safe for this user costs ₹150 or less.
+  const shopper = await loadShopper(pool, await insertUser(pool, { diet: "veg", allergens: ["tree_nut"], city: "Hyderabad" }));
+  const { no_match } = await searchRestaurants(pool, shopper, { query: "dessert", max_price: 150 });
+  expect(no_match).toMatchObject({ reason: "NOT_SOLD_IN_CITY", message: expect.stringContaining("Nothing else passes every filter") });
+  const prices = no_match!.alternatives.map((d) => d.price);
+  expect(prices.length).toBeGreaterThan(0);
+  expect(prices).toEqual([...prices].sort((a, b) => a - b));
+  expect(prices[0]).toBeGreaterThan(150);
+});

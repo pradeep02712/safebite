@@ -147,6 +147,12 @@ export async function searchRestaurants(db: Db, shopper: Shopper, filters: Searc
     options = [...safe].sort((a, b) => a.price - b.price || byRating(a, b));
   }
 
+  if (options.length === 0) {
+    // Better to offer the closest thing and say so than to leave the user with nothing.
+    options = all.filter((d) => d.is_open && isSafe(d)).sort((a, b) => a.price - b.price || byRating(a, b));
+    if (options.length > 0) message += " Nothing else passes every filter either, so these alternatives do not. Tell the user how they differ from the request.";
+  }
+
   const seen = new Set<string>();
   const alternatives = options.filter((d) => !seen.has(baseName(d.name)) && seen.add(baseName(d.name))).slice(0, 5);
   return {
