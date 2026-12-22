@@ -6,7 +6,7 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 
 - **Mine:** the choice of project and name, the order of work, when to start each phase, the accounts and keys.
 - **Claude Code:** research, design proposals, code, tests and documentation, in phases I started one at a time.
-- **Design:** I asked Claude Code to redesign the web app using Anthropic's public `frontend-design` skill. Later I asked for a second pass: it checked every screen with Playwright and axe on phone, tablet and desktop, then fixed what that found. When I found it too plain, it looked at the public pages of food and product sites for ideas, then drew the 46 dish pictures as code (`web/draw/dishes.tsx`) and built the live menu. No code or artwork was taken from those sites.
+- **Design:** I asked Claude Code to redesign the web app using Anthropic's public `frontend-design` skill. Later I asked for a second pass: it checked every screen with Playwright and axe on phone, tablet and desktop, then fixed what that found. When I found it too plain, it looked at the public pages of food and product sites for ideas, then drew the 46 dish pictures as code and built the live menu. I still found the allergy plate and the delivery rider average, so it modelled the plate, the street and every dish in 3D as code (`web/draw`) and rendered them with an open-source path tracer. No code or artwork was taken from those sites, and no image generator was used.
 - **In the product:** Gemini understands messages and picks tools. It makes no safety or payment decision.
 
 ## Mistakes that checks caught
