@@ -1,7 +1,8 @@
 import { dynamicTool, isStepCount, jsonSchema, streamText, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import type pg from "pg";
+import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
-import { loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace } from "./chat-store.ts";
+import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace } from "./chat-store.ts";
 import { isPlainYes } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
@@ -120,6 +121,7 @@ class TurnState {
     const started = performance.now();
     const reply = await this.tools.call(name, args);
     const tool: ToolTrace = { name, args, ok: reply.ok, ...(!reply.ok && { refusal: reply.data }), ms: Math.round(performance.now() - started) };
+    if (reply.ok && name === "search_restaurants") tool.dishes = foundDishes(reply.data as SearchResult);
     this.trace.push(tool);
     this.emit({ type: "tool_end", tool });
     return reply;

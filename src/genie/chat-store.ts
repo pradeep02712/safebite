@@ -1,5 +1,6 @@
 import type { ModelMessage } from "ai";
 import type pg from "pg";
+import type { DishSummary, SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
 
 export interface ToolTrace {
@@ -9,6 +10,21 @@ export interface ToolTrace {
   /** Set when a tool refused, for example "NOT_ALLOWED: ...". */
   refusal?: string;
   ms: number;
+  /** The dishes a search found, for the web app to show. */
+  dishes?: FoundDish[];
+}
+
+export type FoundDish = DishSummary & { restaurant: string };
+
+const SHOWN_DISHES = 8;
+
+/** Dishes from a search, best first, or the alternatives when nothing matched. Every one has passed the user's rules. */
+export function foundDishes({ restaurants, no_match }: SearchResult): FoundDish[] {
+  const all = no_match?.alternatives ?? restaurants.flatMap((r) => r.top_dishes.map((d) => ({ ...d, restaurant: r.name })));
+  // One restaurant can list the same dish twice at different prices.
+  const seen = new Set<string>();
+  const different = all.filter((d) => !seen.has(`${d.name} ${d.restaurant}`) && seen.add(`${d.name} ${d.restaurant}`));
+  return different.slice(0, SHOWN_DISHES).map(({ dish_id, name, veg_type, price, spice_level, rating, eta_minutes, restaurant }) => ({ dish_id, name, veg_type, price, spice_level, rating, eta_minutes, restaurant }));
 }
 
 export interface Reply {

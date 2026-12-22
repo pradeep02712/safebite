@@ -77,6 +77,17 @@ describe("ordering", () => {
   });
 });
 
+it("shows the dishes a search found, and only safe ones", async () => {
+  const p = await person({ diet: "veg", allergens: ["dairy"] });
+  const reply = await p.say("something nice", scriptedModel({ call: [["search_restaurants", {}]] }, { say: "Which one?" }));
+  const dishes = reply.tools[0]!.dishes!;
+  expect(dishes.length).toBeGreaterThan(3);
+  expect(dishes.length).toBeLessThanOrEqual(8);
+  const { rows } = await pool.query("select veg_type, allergens from dishes where id = any($1)", [dishes.map((d) => d.dish_id)]);
+  expect(rows).toHaveLength(dishes.length);
+  expect(rows.every((d) => d.veg_type === "veg" && !d.allergens.includes("dairy"))).toBe(true);
+});
+
 describe("a model that misbehaves", () => {
   it("is never offered place_order, and calling it anyway does nothing", async () => {
     const p = await person();
