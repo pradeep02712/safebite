@@ -6,7 +6,7 @@ import { CommerceError } from "../commerce/errors.ts";
 import type { OrderStatus } from "../commerce/order-status.ts";
 import { trackOrder } from "../commerce/orders.ts";
 import { loadShopper } from "../commerce/shopper.ts";
-import type { Diet } from "../safety/policy.ts";
+import type { Diet, DishFacts } from "../safety/policy.ts";
 
 export const MAX_FRIENDS = 9;
 
@@ -37,6 +37,7 @@ export interface GroupView {
 export interface GroupDish {
   dish_id: string;
   name: string;
+  veg_type: DishFacts["veg_type"];
   restaurant: string;
   price: number;
   spice_level: number;
@@ -144,7 +145,7 @@ export async function dishesFor(pool: pg.Pool, code: string, token: string | und
   return { dishes: allowed.map((d) => ({ ...pick(d), restaurant: restaurant.name })), hidden: wanted.length - allowed.length };
 }
 
-const pick = ({ dish_id, name, price, spice_level }: Omit<GroupDish, "restaurant">) => ({ dish_id, name, price, spice_level });
+const pick = ({ dish_id, name, veg_type, price, spice_level }: Omit<GroupDish, "restaurant">) => ({ dish_id, name, veg_type, price, spice_level });
 
 /** Sets how many of a dish this friend wants. 0 removes it. */
 export async function setFriendDish(pool: pg.Pool, code: string, token: string | undefined, dish_id: string, quantity: number): Promise<void> {

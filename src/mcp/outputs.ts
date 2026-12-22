@@ -67,6 +67,7 @@ export const menuOutput = z.object({
 const item = z.object({
   dish_id: z.string(),
   name: z.string(),
+  veg_type: z.enum(["veg", "egg", "nonveg"]).optional(),
   quantity: z.number(),
   unit_price: z.number(),
   line_total: z.number(),

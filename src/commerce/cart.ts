@@ -8,6 +8,8 @@ import { loadShopper, type Db, type Shopper } from "./shopper.ts";
 export interface CartItem {
   dish_id: string;
   name: string;
+  /** Missing on orders placed before this was recorded. */
+  veg_type?: DishFacts["veg_type"];
   quantity: number;
   unit_price: number;
   line_total: number;
@@ -94,7 +96,7 @@ export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   }
   return {
     restaurant: first ? { restaurant_id: first.restaurant_id, name: first.restaurant, city: first.city } : null,
-    items: rows.map((r) => ({ dish_id: r.dish_id, name: r.name, quantity: r.quantity, unit_price: r.price, line_total: r.price * r.quantity, ...(r.friend !== null && { for: r.friend }) })),
+    items: rows.map((r) => ({ dish_id: r.dish_id, name: r.name, veg_type: r.veg_type, quantity: r.quantity, unit_price: r.price, line_total: r.price * r.quantity, ...(r.friend !== null && { for: r.friend }) })),
     total: rows.reduce((sum, r) => sum + r.price * r.quantity, 0),
     eta_minutes: deliverable ? etaMinutes(Math.max(...rows.map((r) => r.prep_minutes)), first, shopper.destination) : null,
     avoiding: [...known, ...unknown],
