@@ -11,11 +11,12 @@ interface Message {
   stats?: string;
 }
 
+// Each of these has matching dishes in all six cities. Dosa, biryani and desserts do not.
 const EXAMPLES: Record<User["diet"], string[]> = {
-  veg: ["Something spicy under ₹300 in 30 minutes", "A dessert under ₹150", "Mujhe dosa chahiye"],
-  jain: ["Get me a light Jain lunch", "Something sweet under ₹200", "Kuch halka khana chahiye"],
-  eggetarian: ["Something spicy under ₹300", "A light lunch in 30 minutes", "Mujhe dosa chahiye"],
-  nonveg: ["Chicken biryani for two", "Something spicy under ₹300", "Kuch teekha khana hai, 300 ke andar"],
+  veg: ["Something spicy under ₹300", "A mild lunch under ₹300", "Kuch paneer ka chahiye"],
+  jain: ["Something mild under ₹300", "A Jain rice dish", "Kuch halka khana chahiye"],
+  eggetarian: ["Something spicy under ₹300", "An egg dish for lunch", "Kuch paneer ka chahiye"],
+  nonveg: ["A chicken dish for two", "Something spicy under ₹300", "Kuch teekha khana hai, 300 ke andar"],
 };
 
 const TOOL_NAMES: Record<string, [doing: string, done: string]> = {
