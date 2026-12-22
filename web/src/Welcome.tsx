@@ -54,7 +54,7 @@ export function Welcome({ onReady }: { onReady: (user: User) => void }) {
           <h1>Tell Genie what you can’t eat. Then ask for anything.</h1>
           {mode === "login"
             ? <><p className="lead">Your diet, allergies and usual order are saved with your account.</p><div className="picture" inert><Thali value={emptyProfile} onChange={() => {}} /></div></>
-            : <Thali value={profile} onChange={change} note={`${safeCount(profile)} dishes left`} />}
+            : <Thali value={profile} onChange={change} dishes={safeCount(profile)} />}
         </div>
         <div className="setup">
           <div className="tabs" role="group" aria-label="How to start">

@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import { CITIES } from "../../src/accounts/cities.ts";
 import { ALLERGENS } from "../../src/safety/allergens.ts";
 import type { User } from "./api.ts";
-import { FOOD, Mark, type VegType } from "./marks.tsx";
+import { Mark, type VegType } from "./marks.tsx";
 
 const DIETS = {
   veg: { name: "Vegetarian", rule: "Vegetarian", mark: "veg" },
@@ -52,24 +52,25 @@ export function DietField({ value, onChange }: FoodProps) {
   );
 }
 
-/** Eight allergens, eight bowls. Tapping one takes that food off the plate. */
-export function Thali({ value, onChange, note }: FoodProps & { note?: string }) {
+/** Eight allergens, eight bowls. Tapping one lifts that food off the plate and leaves the bowl empty. */
+export function Thali({ value, onChange, dishes }: FoodProps & { /** How many dishes on the menu are still fine. */ dishes?: number }) {
   const toggle = (a: string) => onChange({ allergens: value.allergens.includes(a) ? value.allergens.filter((x) => x !== a) : [...value.allergens, a] });
   const gone = value.allergens.length;
   return (
     <fieldset className="thali-field">
-      <legend>Allergies: tap a bowl to take it off your plate</legend>
+      <legend>Tap what you’re allergic to</legend>
       <div className="thali">
+        <img className="plate" src="/art/plate.webp" alt="" width="1100" height="1100" />
         <p className="centre" aria-live="polite">
-          {value.diet && <Mark type={DIETS[value.diet].mark} silent />}
-          <span>{gone === 0 ? "No allergies" : `${gone} off your plate`}</span>
-          {note && gone > 0 && <span className="note">{note}</span>}
+          {dishes === undefined
+            ? <span>{gone === 0 ? "No allergies" : `${gone} off your plate`}</span>
+            : <><strong>{dishes}</strong><span>dishes you can eat</span></>}
         </p>
         {ALLERGENS.map((a, i) => (
           <label key={a} className="bowl" style={{ "--turn": `${i * 45 - 90}deg` } as CSSProperties}>
             <input type="checkbox" aria-label={label(a)} checked={value.allergens.includes(a)} onChange={() => toggle(a)} />
-            <svg viewBox="0 0 48 48" aria-hidden="true">{FOOD[a]}</svg>
-            <span>{value.allergens.includes(a) && "no "}{label(a)}</span>
+            <img src={`/art/${a}.webp`} alt="" width="420" height="420" />
+            <span className="tag">{value.allergens.includes(a) && "no "}{label(a)}</span>
           </label>
         ))}
       </div>
