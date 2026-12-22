@@ -44,6 +44,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   const [chatProblem, setChatProblem] = useState("");
   // On small screens the order panel is a sheet over the chat. On large ones it is always visible.
   const [open, setOpen] = useState(false);
+  const [ask, setAsk] = useState<{ text: string }>();
   const opener = useRef<HTMLButtonElement>(null);
 
   const refresh = useCallback(async () => {
@@ -109,18 +110,19 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   return (
     <div className="home">
       <Brand inert={open}>
+        <span className="where">Delivering in {user.city}</span>
         <button ref={opener} className="panel-button" aria-expanded={open} aria-controls="panel" onClick={() => setOpen(true)}>
           {following ? "Order" : "Cart"}{summary && <strong>{summary}</strong>}
         </button>
       </Brand>
       <main inert={open}>
         <h1 className="sr-only">Chat with Genie</h1>
-        {saved ? <Chat saved={saved} user={user} onChange={refresh} />
+        {saved ? <Chat saved={saved} user={user} cart={cart} ask={ask} onChange={refresh} />
           : chatProblem ? <div className="page"><Problem message={chatProblem} retry={loadChat} /></div>
           : <div className="page"><Skeleton lines={4} label="Loading your chat" /></div>}
       </main>
       {open && <div className="backdrop" onClick={close} />}
-      <SidePanel open={open} onClose={close} problem={problem} user={user} onUser={onUser} cart={cart} order={order} group={group} onChange={refresh} onLogOut={logOut} />
+      <SidePanel open={open} onClose={close} problem={problem} user={user} onUser={onUser} cart={cart} order={order} group={group} onChange={refresh} onReview={() => { setOpen(false); setAsk({ text: "Order my cart" }); }} onLogOut={logOut} />
     </div>
   );
 }

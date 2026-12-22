@@ -3,9 +3,10 @@ import type { Cart } from "../../src/commerce/cart.ts";
 import type { Order, Preview } from "../../src/commerce/orders.ts";
 import type { GenieEvent, Usage } from "../../src/genie/agent.ts";
 import type { Group, GroupDish, GroupView } from "../../src/groups/groups.ts";
-import type { Reply, ToolTrace } from "../../src/genie/chat-store.ts";
+import type { SearchResult } from "../../src/commerce/catalogue.ts";
+import type { FoundDish, Reply, ToolTrace } from "../../src/genie/chat-store.ts";
 
-export type { Cart, Group, GroupDish, GroupView, Order, Preview, Reply, ToolTrace, User };
+export type { Cart, FoundDish, Group, GroupDish, GroupView, Order, Preview, Reply, SearchResult, ToolTrace, User };
 
 export type StreamEvent =
   | GenieEvent

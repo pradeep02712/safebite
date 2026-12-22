@@ -53,7 +53,7 @@ export function DietField({ value, onChange }: FoodProps) {
 }
 
 /** Eight allergens, eight bowls. Tapping one takes that food off the plate. */
-export function Thali({ value, onChange }: FoodProps) {
+export function Thali({ value, onChange, note }: FoodProps & { note?: string }) {
   const toggle = (a: string) => onChange({ allergens: value.allergens.includes(a) ? value.allergens.filter((x) => x !== a) : [...value.allergens, a] });
   const gone = value.allergens.length;
   return (
@@ -63,6 +63,7 @@ export function Thali({ value, onChange }: FoodProps) {
         <p className="centre" aria-live="polite">
           {value.diet && <Mark type={DIETS[value.diet].mark} silent />}
           <span>{gone === 0 ? "No allergies" : `${gone} off your plate`}</span>
+          {note && gone > 0 && <span className="note">{note}</span>}
         </p>
         {ALLERGENS.map((a, i) => (
           <label key={a} className="bowl" style={{ "--turn": `${i * 45 - 90}deg` } as CSSProperties}>

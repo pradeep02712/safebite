@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { api, type User } from "./api.ts";
 import { DietField, emptyProfile, PlaceFields, Thali, toProfile, type ProfileForm } from "./ProfileFields.tsx";
+import { Counter, safeCount, Tour } from "./Tour.tsx";
 
 type Mode = "demo" | "signup" | "login";
 const TITLES: Record<Mode, string> = { demo: "Try it now", signup: "Create account", login: "Log in" };
@@ -12,6 +13,8 @@ export function Welcome({ onReady }: { onReady: (user: User) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const plate = useRef<HTMLDivElement>(null);
+  const toggle = (a: string) => change({ allergens: profile.allergens.includes(a) ? profile.allergens.filter((x) => x !== a) : [...profile.allergens, a] });
   const change = (part: Partial<ProfileForm>) => setProfile((p) => ({ ...p, ...part }));
 
   const submit = async (e: FormEvent) => {
@@ -36,16 +39,22 @@ export function Welcome({ onReady }: { onReady: (user: User) => void }) {
   return (
     <main>
       <form className="welcome" onSubmit={(e) => void submit(e)}>
-        <div className="table">
-          <div className="masthead">
-            <span className="brand"><img src="/icon.svg" alt="" width="34" height="34" /> SafeBite</span>
-            {/* On a phone the tabs are far below the plate. */}
-            <button type="button" className="link" onClick={() => { setMode(mode === "login" ? "demo" : "login"); setError(""); }}>{mode === "login" ? "New here?" : "Have an account?"}</button>
-          </div>
+        <header className="masthead">
+          <span className="brand"><img src="/icon.svg" alt="" width="34" height="34" /> SafeBite</span>
+          <nav aria-label="On this page">
+            <a href="#feast">Menu</a>
+            <a href="#how">How it works</a>
+            <a href="#together">With friends</a>
+            <a href="#elsewhere">In Claude</a>
+          </nav>
+          <button type="button" onClick={() => { setMode(mode === "login" ? "demo" : "login"); setError(""); }}>{mode === "login" ? "New here?" : "Log in"}</button>
+        </header>
+        <Counter rules={profile} />
+        <div className="table" ref={plate}>
           <h1>Tell Genie what you can’t eat. Then ask for anything.</h1>
           {mode === "login"
             ? <><p className="lead">Your diet, allergies and usual order are saved with your account.</p><div className="picture" inert><Thali value={emptyProfile} onChange={() => {}} /></div></>
-            : <Thali value={profile} onChange={change} />}
+            : <Thali value={profile} onChange={change} note={`${safeCount(profile)} dishes left`} />}
         </div>
         <div className="setup">
           <div className="tabs" role="group" aria-label="How to start">
@@ -72,13 +81,10 @@ export function Welcome({ onReady }: { onReady: (user: User) => void }) {
           {error && <p className="error" role="alert">{error}</p>}
           <button className="primary big" disabled={busy}>{busy ? "One moment…" : mode === "demo" ? "Start chatting" : TITLES[mode]}</button>
           {mode === "demo" && <p className="small">No account needed. Your trial is deleted after 2 days.</p>}
-          <div className="promise">
-            <p>Code checks every dish against your rules. The AI cannot skip them.</p>
-            <p>Nothing is ordered until you see the total and say yes.</p>
-            <p className="small">Allergen data comes from restaurants. If a reaction could be serious, check with the restaurant too.</p>
-          </div>
+          <p className="promise">Nothing is ordered until you see the total and say yes.</p>
         </div>
       </form>
+      <Tour rules={profile} onToggle={toggle} onStart={() => { setMode("demo"); plate.current?.scrollIntoView({ behavior: "smooth" }); }} />
     </main>
   );
 }

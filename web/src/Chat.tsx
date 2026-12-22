@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, chat, type Preview, type Reply, type SavedChat, type ToolTrace, type User } from "./api.ts";
-import { DishName } from "./Bill.tsx";
+import { api, chat, type Cart, type Order, type Preview, type Reply, type SavedChat, type ToolTrace, type User } from "./api.ts";
+import { DishArt, DishName } from "./Bill.tsx";
 import { Mark } from "./marks.tsx";
 import { describeRules, markFor } from "./ProfileFields.tsx";
+import { Shelf, Start } from "./Shelf.tsx";
 import { ConfirmButton, Problem } from "./ui.tsx";
 import { ORDER_OPENING } from "../../src/genie/wording.ts";
 import { useVoice } from "./voice.ts";
@@ -35,7 +36,16 @@ const TOOL_NAMES: Record<string, [doing: string, done: string]> = {
   cancel_order: ["Cancelling", "Cancelled the order"],
 };
 
-export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; onChange: () => void }) {
+interface Props {
+  saved: SavedChat;
+  user: User;
+  cart: Cart | undefined;
+  /** Something to say on the user's behalf, from a button elsewhere on the page. */
+  ask: { text: string } | undefined;
+  onChange: () => Promise<void>;
+}
+
+export function Chat({ saved, user, cart, ask, onChange }: Props) {
   const [messages, setMessages] = useState<Message[]>(saved.turns);
   const [pending, setPending] = useState(saved.pending);
   const [text, setText] = useState("");
@@ -47,7 +57,7 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
 
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, which React would take for a cleanup function.
-    void end.current?.scrollIntoView({ block: "end" });
+    if (messages.length > 0) void end.current?.scrollIntoView({ block: "end" });
   }, [messages, busy]);
 
   const send = async (message: string, { confirmation_id, retry = false }: { confirmation_id?: string; retry?: boolean } = {}) => {
@@ -77,10 +87,16 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
       update(({ running: _, ...m }) => ({ ...m, error: (err as Error).message }));
     } finally {
       setBusy(false);
-      onChange();
+      void onChange();
       input.current?.focus();
     }
   };
+
+  useEffect(() => {
+    if (ask) void send(ask.text);
+    // Only when a button is pressed, not when `send` is made again.
+  }, [ask]);
+  const review = () => void send("Order my cart");
 
   const startOver = async () => {
     try {
@@ -90,7 +106,7 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
       setMessages([]);
       setPending(null);
       setProblem("");
-      onChange();
+      void onChange();
     } catch (err) {
       setProblem((err as Error).message);
     }
@@ -101,10 +117,7 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
       <div className="messages" role="log" aria-label="Conversation" aria-busy={busy} tabIndex={0}>
         {!saved.online && <p className="notice">Genie has no AI model connected yet, so chat is off. Ordering through MCP still works.</p>}
         {messages.length === 0 && (
-          <div className="empty">
-            <h2 className="display">What do you feel like eating?</h2>
-            <div className="examples">{EXAMPLES[user.diet].map((e) => <button key={e} onClick={() => void send(e)}>{e}</button>)}</div>
-          </div>
+          <Start user={user} examples={EXAMPLES[user.diet]} cart={cart} onChange={onChange} onReview={review} onSay={(t) => void send(t)} />
         )}
         {messages.map((m, i) => {
           const last = i === messages.length - 1;
@@ -115,6 +128,8 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
                 {last && busy ? <Working tools={m.reply.tools} running={m.running} /> : <Trace tools={m.reply.tools} stats={m.stats} />}
                 <Answer reply={m.reply} />
                 {m.error && <Problem message={m.error} {...(last && !busy && { retry: () => void send(m.user, { retry: true }) })} />}
+                {last && !busy && <Found reply={m.reply} cart={cart} onChange={onChange} onReview={review} />}
+                {m.reply.order && <Placed order={m.reply.order} />}
                 {m.reply.preview && (
                   <PreviewCard
                     preview={m.reply.preview}
@@ -170,6 +185,20 @@ function Working({ tools, running }: { tools: ToolTrace[]; running: string | und
     </ol>
   );
 }
+
+/** Pictures of what a search found, while the choice is still open. */
+function Found({ reply, ...shelf }: { reply: Reply; cart: Cart | undefined; onChange: () => Promise<void>; onReview: () => void }) {
+  const dishes = reply.tools.findLast((t) => t.dishes?.length)?.dishes;
+  const settled = reply.preview || reply.order || reply.tools.some((t) => t.ok && t.name === "add_to_cart");
+  return dishes && !settled ? <Shelf dishes={dishes} {...shelf} /> : null;
+}
+
+const Placed = ({ order }: { order: Order }) => (
+  <div className="placed">
+    <div className="plates">{order.items.slice(0, 4).map((i) => <DishArt key={`${i.dish_id} ${i.for}`} name={i.name} />)}</div>
+    <p><strong>Order placed</strong><br />{order.restaurant.name} has it now.</p>
+  </div>
+);
 
 /** What Genie did, including what the safety rules refused. */
 function Trace({ tools, stats }: { tools: ToolTrace[]; stats: Message["stats"] }) {
