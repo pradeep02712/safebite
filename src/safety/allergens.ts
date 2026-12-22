@@ -1,0 +1,41 @@
+/** Allergens we can check. The dataset labels the first seven; `fish` is derived at import. */
+export const ALLERGENS = ["dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish", "fish"] as const;
+export type Allergen = (typeof ALLERGENS)[number];
+
+const isAllergen = (value: string): value is Allergen => (ALLERGENS as readonly string[]).includes(value);
+
+/** Everyday words mapped to labels. Vague words map to every label they could mean. */
+const SYNONYMS: Record<string, readonly Allergen[]> = {
+  milk: ["dairy"], lactose: ["dairy"], cheese: ["dairy"], paneer: ["dairy"], butter: ["dairy"], ghee: ["dairy"], curd: ["dairy"], cream: ["dairy"],
+  wheat: ["gluten"], maida: ["gluten"],
+  soya: ["soy"], tofu: ["soy"],
+  groundnut: ["peanut"], moongphali: ["peanut"],
+  nut: ["peanut", "tree_nut"],
+  treenut: ["tree_nut"], cashew: ["tree_nut"], almond: ["tree_nut"], walnut: ["tree_nut"], pistachio: ["tree_nut"], kaju: ["tree_nut"], badam: ["tree_nut"],
+  anda: ["egg"],
+  prawn: ["shellfish"], shrimp: ["shellfish"], crab: ["shellfish"], lobster: ["shellfish"],
+  seafood: ["shellfish", "fish"],
+};
+
+/** Labels meant by one word, or null when we have no data for it. */
+export function parseAllergen(term: string): readonly Allergen[] | null {
+  const key = term.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  for (const candidate of [key, key.replace(/s$/, "")]) {
+    if (isAllergen(candidate)) return [candidate];
+    if (Object.hasOwn(SYNONYMS, candidate)) return SYNONYMS[candidate]!;
+  }
+  return null;
+}
+
+/** Splits free-form terms into labels we can check and terms we cannot. */
+export function parseAllergens(terms: readonly string[]): { known: Allergen[]; unknown: string[] } {
+  const known = new Set<Allergen>();
+  const unknown = new Set<string>();
+  for (const term of terms) {
+    if (term.trim() === "") continue;
+    const labels = parseAllergen(term);
+    if (labels) labels.forEach((label) => known.add(label));
+    else unknown.add(term.trim().toLowerCase());
+  }
+  return { known: [...known], unknown: [...unknown] };
+}
