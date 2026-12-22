@@ -2,6 +2,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { createMcpHandler, type AuthInfo, type McpServerFactory } from "@modelcontextprotocol/server";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { compress } from "hono/compress";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import { bearerToken } from "./accounts/session.ts";
@@ -90,7 +91,8 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   if (deps.webRoot) {
-    app.get("*", async (c, next) => {
+    // Only for files. Compressing chat streams would hold their events back.
+    app.get("*", compress(), async (c, next) => {
       await next();
       // Built files have a hash in their name and never change. The page naming them must be fresh after each deploy.
       if (c.res.ok) c.res.headers.set("Cache-Control", c.req.path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");

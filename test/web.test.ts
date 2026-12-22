@@ -24,12 +24,14 @@ it("serves the web app with strict headers, without hiding missing API routes", 
   await writeFile(join(folder, "index.html"), "<title>SafeBite</title>");
   await mkdir(join(folder, "assets"));
   await writeFile(join(folder, "assets", "index-abc.js"), "1");
+  await writeFile(join(folder, "assets", "big-abc.js"), "1;".repeat(2000));
   const app = buildApp(pool, { webRoot: relative(process.cwd(), folder) });
   const page = await app.request("/");
   expect(await page.text()).toContain("SafeBite");
   expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
   expect(page.headers.get("cache-control")).toBe("no-cache");
   expect((await app.request("/assets/index-abc.js")).headers.get("cache-control")).toContain("immutable");
+  expect((await app.request("/assets/big-abc.js", { headers: { "Accept-Encoding": "gzip" } })).headers.get("content-encoding")).toBe("gzip");
   expect((await app.request("/assets/old.js")).headers.get("cache-control")).toBeNull();
   expect((await app.request("/api/nothing")).status).toBe(404);
   expect((await app.request("/../package.json")).status).toBe(404);
