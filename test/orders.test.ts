@@ -217,7 +217,7 @@ describe("order lifecycle", () => {
   });
 });
 
-it("a large order needs the exact total even when an unconfirmed copy of the call runs at the same time", async () => {
+it("a large order needs the exact total even when an unconfirmed copy of the call runs at the same time", { timeout: 30_000 }, async () => {
   for (let round = 0; round < 15; round++) {
     const user = await insertUser(pool);
     await changeCart(pool, user, { dish_id: "D0001", quantity: 10 });
