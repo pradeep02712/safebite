@@ -9,6 +9,7 @@ export class AttemptLimiter {
   ) {}
 
   isBlocked(key: string, now = Date.now()): boolean {
+    if (this.max <= 0) return true;
     const entry = this.#attempts.get(key);
     return entry !== undefined && entry.resetAt > now && entry.count >= this.max;
   }

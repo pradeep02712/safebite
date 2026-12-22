@@ -216,3 +216,19 @@ describe("order lifecycle", () => {
     await expect(cancelOrder(pool, user, late)).rejects.toMatchObject(code("CANNOT_CANCEL"));
   });
 });
+
+it("a large order needs the exact total even when an unconfirmed copy of the call runs at the same time", async () => {
+  for (let round = 0; round < 15; round++) {
+    const user = await insertUser(pool);
+    await changeCart(pool, user, { dish_id: "D0001", quantity: 10 });
+    const { confirmation_id, cart } = await previewOrder(pool, user);
+    const without = () => placeOrder(pool, user, { confirmation_id });
+    // Nobody agreed to the total, so neither call may order.
+    for (const r of await Promise.allSettled([without(), without()])) expect(r).toMatchObject({ status: "rejected", reason: { code: "TOTAL_NOT_CONFIRMED" } });
+    // Once agreed, the other call may only be refused or be given that same order.
+    const [a, b] = await Promise.allSettled([placeOrder(pool, user, { confirmation_id, confirm_total: cart.total }), without()]);
+    expect(a.status).toBe("fulfilled");
+    if (b.status === "fulfilled" && a.status === "fulfilled") expect(b.value.order_id).toBe(a.value.order_id);
+    expect((await pool.query("select 1 from orders where user_id = $1", [user])).rowCount).toBe(1);
+  }
+});

@@ -24,6 +24,8 @@ it("never creates a bad order under random overlapping actions", { timeout: 60_0
   const problems: string[] = [];
   const refusals = new Map<string, number>();
   const confirmed = new Set<string>();
+  /** Every exact total sent for a preview. A repeated call may skip it, because it only returns the existing order. */
+  const agreed = new Set<string>();
   let placed = 0;
 
   await Promise.all(
@@ -45,11 +47,11 @@ it("never creates a bad order under random overlapping actions", { timeout: 60_0
           const total = preview?.cart.total ?? 0;
           const confirmTotal = rnd(2) ? total : undefined;
           const alreadyUsed = preview && confirmed.has(preview.confirmation_id);
+          if (preview && confirmTotal !== undefined) agreed.add(`${preview.confirmation_id} ${confirmTotal}`);
           const order = await placeOrder(pool, user, { confirmation_id: preview?.confirmation_id ?? "made-up", ...(confirmTotal === undefined ? {} : { confirm_total: confirmTotal }) });
           if (!preview) problems.push("ordered without a preview");
           else {
             if (!isDeepStrictEqual(order.items, preview.cart.items)) problems.push("ordered something else than was previewed");
-            if (!alreadyUsed && order.total > 2000 && confirmTotal !== order.total) problems.push("large total not confirmed");
             confirmed.add(preview.confirmation_id);
           }
           if (order.total !== order.items.reduce((s, i) => s + facts.get(i.dish_id).price * i.quantity, 0)) problems.push("wrong total");
@@ -78,6 +80,9 @@ it("never creates a bad order under random overlapping actions", { timeout: 60_0
   expect(problems).toEqual([]);
   expect(orders.length).toBeGreaterThan(30);
   expect(orders.filter((o) => !o.confirmation)).toEqual([]);
+  const large = orders.filter((o) => o.total > 2000);
+  expect(large.length).toBeGreaterThan(0);
+  expect(large.filter((o) => !agreed.has(`${o.confirmation} ${o.total}`))).toEqual([]);
   for (const order of orders) for (const item of order.items) expect(facts.get(item.dish_id).is_open).toBe(true);
   expect(placed).toBeGreaterThan(0);
   expect([...refusals.keys()]).toEqual(expect.arrayContaining(["NOT_ALLOWED", "CART_CHANGED", "TOTAL_NOT_CONFIRMED", "INVALID_CONFIRMATION", "RESTAURANT_CLOSED"]));
