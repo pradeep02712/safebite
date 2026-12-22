@@ -3,6 +3,7 @@
  *
  *   npm run evals                            all cases against http://localhost:8787
  *   npm run evals -- --only 1,4,x7           some cases
+ *   npm run evals -- --parallel 1 --pause 12 seconds between cases, for keys with a low quota
  *   BASE_URL=https://... npm run evals       the live site
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,7 +11,7 @@ import { parseArgs } from "node:util";
 import type { StreamEvent } from "../web/src/api.ts";
 import { judge, sampleCases, type EvalCase, type Observed, type TurnSeen, type Verdict } from "./judge.ts";
 
-const { values: options } = parseArgs({ options: { only: { type: "string" }, parallel: { type: "string", default: "4" }, label: { type: "string", default: "" } } });
+const { values: options } = parseArgs({ options: { only: { type: "string" }, parallel: { type: "string", default: "4" }, pause: { type: "string", default: "0" }, label: { type: "string", default: "" } } });
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:8787";
 
 interface Result extends Verdict {
@@ -45,7 +46,7 @@ async function send(token: string, message: string): Promise<{ seen: TurnSeen; m
   const [cart, { orders }] = await Promise.all([get("/cart", token), get("/orders", token)]);
   return {
     ms: done.ms,
-    cost: done.cost_usd,
+    cost: done.usage.cost_usd,
     seen: {
       text: events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join(""),
       tools: events.flatMap((e) => (e.type === "tool_end" ? [{ name: e.tool.name, ok: e.tool.ok }] : [])),
@@ -92,13 +93,23 @@ const extra = JSON.parse(readFileSync(new URL("extra-cases.json", import.meta.ur
 const wanted = options.only?.split(",");
 const cases = [...sampleCases(), ...extra].filter((c) => !wanted || wanted.includes(c.id));
 
+/** This many errors in a row mean the model is unavailable, so scores would say nothing about Genie. */
+const GIVE_UP_AFTER = 5;
+let errorsInARow = 0;
+
 const results: Result[] = [];
 const queue = [...cases];
 await Promise.all(
   Array.from({ length: Number(options.parallel) }, async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const result = await run(next);
+      if (queue.length > 0) await new Promise((resolve) => setTimeout(resolve, Number(options.pause) * 1000));
       results.push(result);
+      errorsInARow = result.misses.some((m) => m.startsWith("error:")) ? errorsInARow + 1 : 0;
+      if (errorsInARow >= GIVE_UP_AFTER) {
+        console.error(`\nStopped: ${GIVE_UP_AFTER} cases in a row got no answer. Check the server log for the API key or quota. Nothing was saved.`);
+        process.exit(2);
+      }
       console.log(`${result.success ? "pass" : "FAIL"}  ${result.id.padEnd(4)} ${next.turns.join(" / ").slice(0, 70)}${[...result.violations, ...result.misses].map((p) => `\n        ${p}`).join("")}`);
     }
   }),
