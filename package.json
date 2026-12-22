@@ -17,8 +17,10 @@
     "db:setup": "tsx --env-file-if-exists=.env scripts/db-setup.ts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.148",
     "@hono/node-server": "^2.1.13",
     "@modelcontextprotocol/server": "^2.6.0",
+    "ai": "^7.1.17",
     "hono": "^5.0.4",
     "pg": "^8.23.1",
     "tsx": "^4.23.16",
@@ -29,7 +31,13 @@
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }

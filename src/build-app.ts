@@ -1,3 +1,4 @@
+import type { LanguageModel } from "ai";
 import { Hono } from "hono";
 import type pg from "pg";
 import { accountRoutes } from "./accounts/routes.ts";
@@ -5,6 +6,7 @@ import { resolveToken } from "./accounts/tokens.ts";
 import { createApp } from "./app.ts";
 import { commerceRoutes } from "./commerce/routes.ts";
 import { evalRoutes } from "./eval-token.ts";
+import { genieRoutes } from "./genie/routes.ts";
 import { twiggyServer } from "./mcp/server.ts";
 
 export interface AppOptions {
@@ -12,6 +14,10 @@ export interface AppOptions {
   stageSeconds?: number;
   /** Behind a hosting proxy, the caller's address comes from X-Forwarded-For. */
   trustProxy?: boolean;
+  /** The model behind Genie. Without one, everything except free-form chat works. */
+  model?: LanguageModel;
+  modelName?: string;
+  dailyTurns?: number;
 }
 
 /** Wires the whole service to one database. Used by the real server and by the end-to-end tests. */
@@ -24,6 +30,7 @@ export function buildApp(pool: pg.Pool, options: AppOptions = {}): Hono {
     api: new Hono()
       .route("/", accountRoutes(pool, { secureCookies: options.secureCookies ?? false }))
       .route("/", commerceRoutes(pool, options))
+      .route("/", genieRoutes({ pool, ...options }))
       .route("/", evalRoutes(pool, { trustProxy: options.trustProxy ?? false })),
     createMcpServer: twiggyServer(pool, options),
     checkHealth: async () => {

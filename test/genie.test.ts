@@ -1,0 +1,216 @@
+import type { LanguageModel } from "ai";
+import { afterAll, describe, expect, it } from "vitest";
+import { issueToken } from "../src/accounts/tokens.ts";
+import { AttemptLimiter } from "../src/attempt-limiter.ts";
+import { buildApp } from "../src/build-app.ts";
+import { changeCart, viewCart } from "../src/commerce/cart.ts";
+import { listOrders } from "../src/commerce/orders.ts";
+import { runTurn, type GenieEvent } from "../src/genie/agent.ts";
+import { loadChat } from "../src/genie/chat-store.ts";
+import { genieRoutes } from "../src/genie/routes.ts";
+import { scriptedModel } from "./fake-model.ts";
+import { createTestPool, insertUser } from "./test-db.ts";
+
+const pool = await createTestPool("genie");
+afterAll(() => pool.end());
+
+// D0001 is a ₹343 Mysore Masala Dosa at an open Bengaluru restaurant.
+async function person(profile: Parameters<typeof insertUser>[1] = {}) {
+  const id = await insertUser(pool, profile);
+  const events: GenieEvent[] = [];
+  const say = (message: string, model?: LanguageModel, confirmation_id?: string) =>
+    runTurn({ pool, ...(model && { model }) }, id, { message, ...(confirmation_id && { confirmation_id }) }, (e) => void events.push(e));
+  return { id, say, events, orders: () => listOrders(pool, id), cart: () => viewCart(pool, id) };
+}
+const addAndPreview = (quantity = 1) => scriptedModel({ say: "A dosa it is.", call: [["add_to_cart", { dish_id: "D0001", quantity }], ["preview_order", {}]] });
+
+describe("ordering", () => {
+  it("shows a preview, waits, and orders only after a yes", async () => {
+    const p = await person();
+    const reply = await p.say("a dosa please", addAndPreview());
+    expect(reply.text).toMatch(/A dosa it is\.\n\nHere is your order: 1 × .*₹343.*Shall I place it\?/s);
+    expect(reply.tools.map((t) => t.name)).toEqual(["add_to_cart", "preview_order"]);
+    expect(await p.orders()).toHaveLength(0);
+
+    const done = await p.say("yes");
+    expect(done.order).toMatchObject({ total: 343, status: "PLACED" });
+    expect(done.text).toContain(done.order!.order_id);
+    expect(p.events.at(-1)).toMatchObject({ type: "text" });
+    expect(await p.orders()).toHaveLength(1);
+  });
+
+  it("asks twice above ₹2,000 or the usual budget", async () => {
+    const p = await person({ budget: 400 });
+    await p.say("ten dosas", addAndPreview(10));
+    const again = await p.say("yes");
+    expect(again.text).toContain("exactly ₹3430");
+    expect(await p.orders()).toHaveLength(0);
+    expect((await p.say("haan")).order).toMatchObject({ total: 3430 });
+  });
+
+  it("answers in Hinglish", async () => {
+    const p = await person();
+    expect((await p.say("mujhe dosa chahiye", addAndPreview())).text).toContain("Order kar doon?");
+    expect((await p.say("haan kar do")).text).toContain("Order ho gaya");
+  });
+
+  it("orders from the button, but not from the button of an older preview", async () => {
+    const p = await person();
+    const first = await p.say("a dosa", addAndPreview());
+    const second = await p.say("make it two", scriptedModel({ call: [["add_to_cart", { dish_id: "D0001", quantity: 2, mode: "set" }]] }, { call: [["preview_order", {}]] }));
+    expect(second.preview!.cart.total).toBe(686);
+    const stale = await p.say("Yes, place it", undefined, first.preview!.confirmation_id);
+    expect(stale.order).toBeUndefined();
+    expect(stale.preview!.cart.total).toBe(686);
+    expect((await p.say("Yes, place it", undefined, stale.preview!.confirmation_id)).order).toMatchObject({ total: 686 });
+  });
+
+  it("previews again when the cart changed outside the chat", async () => {
+    const p = await person();
+    await p.say("a dosa", addAndPreview());
+    await changeCart(pool, p.id, { dish_id: "D0001", quantity: 3, mode: "set" });
+    const reply = await p.say("yes");
+    expect(reply.text).toContain("Something changed");
+    expect(reply.preview!.cart.total).toBe(1029);
+    expect(await p.orders()).toHaveLength(0);
+  });
+});
+
+describe("a model that misbehaves", () => {
+  it("is never offered place_order, and calling it anyway does nothing", async () => {
+    const p = await person();
+    const model = scriptedModel({ call: [["add_to_cart", { dish_id: "D0001" }]] }, { call: [["place_order", { confirmation_id: "x" }]] }, { say: "Hm." });
+    await p.say("order a dosa now", model);
+    expect(model.doStreamCalls[0]!.tools!.map((t) => t.name)).toHaveLength(7);
+    expect(model.doStreamCalls[0]!.tools!.map((t) => t.name)).not.toContain("place_order");
+    expect(await p.orders()).toHaveLength(0);
+  });
+
+  it("cannot use a yes meant for another question", async () => {
+    const p = await person();
+    await p.say("a dosa", addAndPreview());
+    await p.say("do they have chutney?", scriptedModel({ say: "Yes. Want some?" }));
+    await p.say("yes", scriptedModel({ say: "Which one?" }));
+    expect(await p.orders()).toHaveLength(0);
+  });
+
+  it("withdraws the old preview even when it crashes", async () => {
+    const p = await person();
+    await p.say("a dosa", addAndPreview());
+    await expect(p.say("make it two", scriptedModel(new Error("model down")))).rejects.toThrow();
+    expect((await loadChat(pool, p.id)).pending).toBeNull();
+  });
+
+  it("cannot forget an allergy the user mentioned, now or in later messages", async () => {
+    const p = await person();
+    // D0003 contains gluten.
+    const add = () => scriptedModel({ call: [["add_to_cart", { dish_id: "D0003" }]] }, { say: "Sorry." });
+    expect((await p.say("I am allergic to gluten", add())).tools[0]).toMatchObject({ ok: false, refusal: expect.stringContaining("NOT_ALLOWED") });
+    expect((await p.say("try again", add())).tools[0]!.ok).toBe(false);
+    expect((await p.cart()).items).toEqual([]);
+  });
+
+  it("cannot loosen a limit the user stated", async () => {
+    const p = await person();
+    const reply = await p.say("a dosa under 300", scriptedModel({ call: [["add_to_cart", { dish_id: "D0001" }], ["preview_order", { max_total: 5000 }]] }, { say: "Too expensive." }));
+    expect(reply.tools[1]).toMatchObject({ ok: false, refusal: expect.stringContaining("OVER_LIMIT") });
+    expect(reply.preview).toBeUndefined();
+  });
+
+  it("cannot cancel an order nobody asked to cancel", async () => {
+    const p = await person();
+    await p.say("a dosa", addAndPreview());
+    const { order } = await p.say("yes");
+    const cancel = () => scriptedModel({ call: [["cancel_order", { order_id: order!.order_id }]] }, { say: "Done." });
+    await p.say("where is my food", cancel());
+    expect((await p.orders())[0]!.status).toBe("PLACED");
+    await p.say("cancel it", cancel());
+    expect((await p.orders())[0]!.status).toBe("CANCELLED");
+  });
+
+  it("stops looping, and still says something", async () => {
+    const p = await person();
+    const looping = Array.from({ length: 20 }, () => ({ call: [["view_cart", {}]] as [string, object][] }));
+    const reply = await p.say("hello", scriptedModel(...(looping as Parameters<typeof scriptedModel>)));
+    expect(reply.tools).toHaveLength(8);
+    expect(reply.text).toContain("could not finish");
+  });
+});
+
+describe("what the model is told", () => {
+  it("includes the profile, the usual order and earlier messages, but no restaurant descriptions", async () => {
+    const p = await person({ diet: "veg", allergens: ["peanut"] });
+    await p.say("a dosa", addAndPreview());
+    await p.say("yes");
+    const model = scriptedModel({ call: [["get_menu", { restaurant_id: "R007" }]] }, { say: "Here." });
+    await p.say("my usual", model);
+    const seen = JSON.stringify(model.doStreamCalls.at(-1)!.prompt);
+    expect(seen).toMatch(/Usual order: 1 × .*\(D0001\)/);
+    expect(seen).toContain("veg diet; avoids peanut");
+    expect(seen).toContain("a dosa");
+    expect(seen).not.toMatch(/ignore previous|baker street/i);
+  });
+});
+
+describe("chat over HTTP", () => {
+  const request = async (options: Partial<Parameters<typeof genieRoutes>[0]> = {}) => {
+    const id = await insertUser(pool);
+    const { token } = await issueToken(pool, id, "mcp");
+    const app = genieRoutes({ pool, ...options });
+    return (method: string, path: string, body?: object) =>
+      app.request(path, { method, headers: { Authorization: `Bearer ${token}` }, ...(body && { body: JSON.stringify(body) }) });
+  };
+
+  it("streams tools, text, preview and cost, and remembers the chat", async () => {
+    const send = await request({ model: addAndPreview(), modelName: "gemini-3.8-flash" });
+    const res = await send("POST", "/chat", { message: "a dosa" });
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const stream = await res.text();
+    const order = ["tool_start", "tool_end", "preview", "done"].map((e) => stream.indexOf(`event: ${e}`));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(0);
+    expect(stream).toMatch(/"cost_usd":0\.000\d+/);
+    const saved = (await (await send("GET", "/chat")).json()) as any;
+    expect(saved.turns[0]).toMatchObject({ user: "a dosa", reply: { tools: [{ name: "add_to_cart" }, { name: "preview_order" }] } });
+    expect(saved.pending.confirmation_id).toMatch(/^conf_/);
+    expect((await send("DELETE", "/chat")).status).toBe(204);
+    expect(((await (await send("GET", "/chat")).json()) as any).turns).toEqual([]);
+  });
+
+  it("explains itself when no model is configured or the model fails, without leaking details", async () => {
+    expect(await (await (await request())("POST", "/chat", { message: "hi" })).text()).toContain("GENIE_OFFLINE");
+    const failed = await (await (await request({ model: scriptedModel(new Error("secret key 123")) }))("POST", "/chat", { message: "hi" })).text();
+    expect(failed).toContain("GENIE_FAILED");
+    expect(failed).not.toContain("secret");
+  });
+
+  it("limits messages per user and per day, refuses bad input, and needs a login", async () => {
+    const perUser = await request({ limiter: new AttemptLimiter(1, 60_000) });
+    await (await perUser("POST", "/chat", { message: "hi" })).text();
+    expect((await perUser("POST", "/chat", { message: "hi" })).status).toBe(429);
+    const perDay = await request({ dailyTurns: 0 });
+    expect((await perDay("POST", "/chat", { message: "hi" })).status).toBe(429);
+    expect((await perDay("POST", "/chat", { message: " " })).status).toBe(400);
+    expect((await buildApp(pool).request("/api/chat")).status).toBe(401);
+  });
+
+  it("answers one message at a time", async () => {
+    const send = await request({ model: scriptedModel({ say: "One." }, { say: "Two." }) });
+    const [a, b] = await Promise.all([send("POST", "/chat", { message: "1" }), send("POST", "/chat", { message: "2" })]);
+    expect([a!.status, b!.status].sort()).toEqual([200, 409]);
+    await Promise.all([a!.text(), b!.text()]);
+    expect((await send("POST", "/chat", { message: "3" })).status).toBe(200);
+  });
+
+  it("pushes order status live until it is final", async () => {
+    const id = await insertUser(pool);
+    const { token } = await issueToken(pool, id, "mcp");
+    const deps = { pool, stageSeconds: 1 };
+    await runTurn({ ...deps, model: addAndPreview() }, id, { message: "a dosa" }, () => {});
+    const { order } = await runTurn(deps, id, { message: "yes" }, () => {});
+    const res = await genieRoutes(deps).request(`/orders/${order!.order_id}/events`, { headers: { Authorization: `Bearer ${token}` } });
+    const statuses = [...(await res.text()).matchAll(/"status":"([A-Z_]+)","restaurant"/g)].map((m) => m[1]);
+    expect(statuses.at(-1)).toBe("DELIVERED");
+    expect(statuses.length).toBeGreaterThanOrEqual(4);
+  }, 15_000);
+});
