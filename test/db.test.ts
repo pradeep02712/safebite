@@ -1,11 +1,10 @@
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { migrate } from "../src/db/migrate.ts";
-import { createPool } from "../src/db/pool.ts";
 import { seed } from "../src/db/seed.ts";
-import { TEST_DATABASE_URL } from "./test-db.ts";
+import { createTestPool } from "./test-db.ts";
 
-const pool = createPool(TEST_DATABASE_URL);
+const pool = await createTestPool("db");
 afterAll(() => pool.end());
 const one = async (sql: string) => (await pool.query(sql)).rows[0];
 

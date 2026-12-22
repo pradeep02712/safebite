@@ -5,10 +5,9 @@ import { LoginLimiter } from "../src/accounts/login-limiter.ts";
 import { accountRoutes } from "../src/accounts/routes.ts";
 import { resolveToken } from "../src/accounts/tokens.ts";
 import { createApp } from "../src/app.ts";
-import { createPool } from "../src/db/pool.ts";
-import { TEST_DATABASE_URL } from "./test-db.ts";
+import { createTestPool } from "./test-db.ts";
 
-const pool = createPool(TEST_DATABASE_URL);
+const pool = await createTestPool("accounts");
 afterAll(() => pool.end());
 
 const app = createApp({
