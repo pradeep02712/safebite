@@ -1,31 +1,20 @@
 import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { createMiddleware } from "hono/factory";
 import type pg from "pg";
 import { z } from "zod";
+import { fail, readBody } from "../http.ts";
 import { LoginLimiter } from "./login-limiter.ts";
 import { newProfileSchema, profileUpdateSchema } from "./profile.ts";
-import { issueToken, replaceMcpToken, resolveToken, revokeToken } from "./tokens.ts";
+import { requireSession, SESSION_COOKIE, type UserEnv } from "./session.ts";
+import { issueToken, replaceMcpToken, revokeToken } from "./tokens.ts";
 import { authenticate, createUser, EmailTakenError, getUser, updateProfile } from "./users.ts";
-
-const SESSION_COOKIE = "sb_session";
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const signupSchema = z.strictObject({ email, password: z.string().min(8).max(128), profile: newProfileSchema });
 const loginSchema = z.strictObject({ email, password: z.string().min(1).max(128) });
 
-const fail = (c: Context, status: 400 | 401 | 404 | 409 | 429, error: string, message: string) => c.json({ error, message }, status);
-
-async function readBody<T extends z.ZodType>(c: Context, schema: T): Promise<{ data: z.output<T> } | { response: Response }> {
-  const body: unknown = await c.req.json().catch(() => undefined);
-  const parsed = schema.safeParse(body);
-  if (parsed.success) return { data: parsed.data };
-  const message = parsed.error.issues.map((i) => (i.path.length > 0 ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
-  return { response: fail(c, 400, "INVALID_INPUT", message) };
-}
-
-export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; limiter?: LoginLimiter }): Hono<{ Variables: { userId: string } }> {
-  const app = new Hono<{ Variables: { userId: string } }>();
+export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; limiter?: LoginLimiter }): Hono<UserEnv> {
+  const app = new Hono<UserEnv>();
   const limiter = options.limiter ?? new LoginLimiter();
 
   const startSession = async (c: Context, userId: string) => {
@@ -33,13 +22,7 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
     setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure: options.secureCookies, sameSite: "Lax", path: "/", expires: expiresAt });
   };
 
-  const requireSession = createMiddleware<{ Variables: { userId: string } }>(async (c, next) => {
-    const token = getCookie(c, SESSION_COOKIE);
-    const session = token ? await resolveToken(db, token, "session") : null;
-    if (!session) return fail(c, 401, "NOT_LOGGED_IN", "Log in first.");
-    c.set("userId", session.userId);
-    await next();
-  });
+  const session = requireSession(db);
 
   app.post("/auth/signup", async (c) => {
     const body = await readBody(c, signupSchema);
@@ -75,19 +58,19 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
     return c.body(null, 204);
   });
 
-  app.get("/profile", requireSession, async (c) => {
+  app.get("/profile", session, async (c) => {
     const user = await getUser(db, c.get("userId"));
     return user ? c.json({ user }) : fail(c, 404, "NOT_FOUND", "Account not found.");
   });
 
-  app.patch("/profile", requireSession, async (c) => {
+  app.patch("/profile", session, async (c) => {
     const body = await readBody(c, profileUpdateSchema);
     if ("response" in body) return body.response;
     const user = await updateProfile(db, c.get("userId"), body.data);
     return user ? c.json({ user }) : fail(c, 404, "NOT_FOUND", "Account not found.");
   });
 
-  app.post("/mcp-token", requireSession, async (c) => {
+  app.post("/mcp-token", session, async (c) => {
     const { token, expiresAt } = await replaceMcpToken(db, c.get("userId"));
     return c.json({ token, expires_at: expiresAt }, 201);
   });

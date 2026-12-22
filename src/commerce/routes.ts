@@ -1,0 +1,79 @@
+import { Hono } from "hono";
+import type pg from "pg";
+import { z } from "zod";
+import { requireSession, requireUser, type UserEnv } from "../accounts/session.ts";
+import { fail, parseInput, readBody } from "../http.ts";
+import { changeCart, clearCart, viewCart } from "./cart.ts";
+import { getMenu, searchRestaurants } from "./catalogue.ts";
+import { CommerceError, type CommerceErrorCode } from "./errors.ts";
+import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from "./orders.ts";
+import { cartChangeSchema, placeOrderSchema, previewSchema, searchSchema } from "./schemas.ts";
+import { loadShopper } from "./shopper.ts";
+
+const STATUS: Partial<Record<CommerceErrorCode, 400 | 404>> = { NOT_FOUND: 404, INVALID_QUANTITY: 400 };
+
+// Query strings carry only text, so numbers, booleans and lists are read from it first.
+const number = z.string().trim().min(1).transform(Number).optional();
+const searchQuery = z
+  .strictObject({
+    query: z.string().optional(),
+    cuisine: z.string().optional(),
+    veg_only: z.enum(["true", "false"]).transform((v) => v === "true").optional(),
+    max_price: number,
+    min_rating: number,
+    max_eta_minutes: number,
+    min_spice: number,
+    max_spice: number,
+    exclude_allergens: z.string().transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean)).optional(),
+    limit: number,
+  })
+  .pipe(searchSchema);
+
+export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number } = {}): Hono<UserEnv> {
+  const app = new Hono<UserEnv>();
+  const user = requireUser(db);
+
+  app.onError((err, c) => {
+    if (err instanceof CommerceError) return fail(c, STATUS[err.code] ?? 409, err.code, err.message);
+    throw err;
+  });
+
+  app.get("/restaurants", user, async (c) => {
+    const input = parseInput(c, searchQuery, c.req.query());
+    if ("response" in input) return input.response;
+    const { exclude_allergens = [], ...filters } = input.data;
+    const shopper = await loadShopper(db, c.get("userId"));
+    return c.json(await searchRestaurants(db, { ...shopper, allergens: [...shopper.allergens, ...exclude_allergens] }, filters));
+  });
+
+  app.get("/restaurants/:id/menu", user, async (c) => c.json(await getMenu(db, await loadShopper(db, c.get("userId")), c.req.param("id"))));
+
+  app.get("/cart", user, async (c) => c.json(await viewCart(db, c.get("userId"))));
+
+  app.post("/cart/items", user, async (c) => {
+    const body = await readBody(c, cartChangeSchema);
+    if ("response" in body) return body.response;
+    return c.json(await changeCart(db, c.get("userId"), body.data));
+  });
+
+  // Also forgets allergens mentioned for this cart, so only the person can do it, not an assistant.
+  app.delete("/cart", requireSession(db), async (c) => c.json(await clearCart(db, c.get("userId"))));
+
+  app.post("/orders/preview", user, async (c) => {
+    const body = await readBody(c, previewSchema);
+    if ("response" in body) return body.response;
+    return c.json(await previewOrder(db, c.get("userId"), body.data));
+  });
+
+  app.post("/orders", user, async (c) => {
+    const body = await readBody(c, placeOrderSchema);
+    if ("response" in body) return body.response;
+    return c.json(await placeOrder(db, c.get("userId"), body.data, options.stageSeconds), 201);
+  });
+
+  app.get("/orders", user, async (c) => c.json({ orders: await listOrders(db, c.get("userId")) }));
+  app.get("/orders/:id", user, async (c) => c.json(await trackOrder(db, c.get("userId"), c.req.param("id"))));
+  app.post("/orders/:id/cancel", user, async (c) => c.json(await cancelOrder(db, c.get("userId"), c.req.param("id"))));
+
+  return app;
+}

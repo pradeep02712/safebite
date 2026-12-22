@@ -2,6 +2,7 @@ import { createMcpHandler, type AuthInfo, type McpServerFactory } from "@modelco
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import { bearerToken } from "./accounts/session.ts";
 import { normalizeToolCall } from "./mcp/aliases.ts";
 
 export interface AppDeps {
@@ -59,7 +60,7 @@ export function createApp(deps: AppDeps): Hono {
   }
 
   app.all("/mcp", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
-    const token = /^Bearer +(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+    const token = bearerToken(c);
     const authInfo = token ? await deps.verifyToken(token) : null;
     if (!authInfo) {
       return c.json({ error: "unauthorized", message: "Send a valid token as 'Authorization: Bearer <token>'." }, 401, {
