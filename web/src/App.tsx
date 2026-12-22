@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Cart, type Group, type Order, type SavedChat, type User } from "./api.ts";
 import { Chat } from "./Chat.tsx";
 import { Join } from "./Join.tsx";
+import { placeName } from "./ProfileFields.tsx";
 import { SidePanel } from "./SidePanel.tsx";
 import { isFinished, STAGES } from "./stages.ts";
 import { Brand, Problem, Skeleton } from "./ui.tsx";
@@ -110,7 +111,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   return (
     <div className="home">
       <Brand inert={open}>
-        <span className="where">Delivering in {user.city}</span>
+        <span className="where">Delivering in {placeName(user)}</span>
         <button ref={opener} className="panel-button" aria-expanded={open} aria-controls="panel" onClick={() => setOpen(true)}>
           {following ? "Order" : "Cart"}{summary && <strong>{summary}</strong>}
         </button>

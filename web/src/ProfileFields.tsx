@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { CITIES } from "../../src/accounts/cities.ts";
+import { AREAS, areaAt, CITIES, type City } from "../../src/accounts/cities.ts";
 import { ALLERGENS } from "../../src/safety/allergens.ts";
 import type { User } from "./api.ts";
 import { Mark, type VegType } from "./marks.tsx";
@@ -17,15 +17,19 @@ export interface FoodRules {
 }
 
 export interface ProfileForm extends FoodRules {
-  city: string;
+  city: City;
+  /** Empty when the user did not choose one. Delivery time then starts from the city centre. */
+  area: string;
   address: string;
   budget: string;
 }
 
 export const emptyFood: FoodRules = { diet: "", allergens: [] };
-export const emptyProfile: ProfileForm = { ...emptyFood, city: "Bengaluru", address: "", budget: "" };
-export const fromUser = (u: User): ProfileForm => ({ diet: u.diet, allergens: u.allergens, city: u.city, address: u.address ?? "", budget: u.budget?.toString() ?? "" });
-export const toProfile = (p: ProfileForm) => ({ ...p, address: p.address.trim(), budget: p.budget === "" ? null : Number(p.budget) });
+export const emptyProfile: ProfileForm = { ...emptyFood, city: "Bengaluru", area: "", address: "", budget: "" };
+export const fromUser = (u: User): ProfileForm => ({ diet: u.diet, allergens: u.allergens, city: u.city as City, area: areaAt(u.city, u.location) ?? "", address: u.address ?? "", budget: u.budget?.toString() ?? "" });
+export const toProfile = ({ area, ...p }: ProfileForm) => ({ ...p, location: AREAS[p.city][area] ?? null, address: p.address.trim(), budget: p.budget === "" ? null : Number(p.budget) });
+
+export const placeName = (u: User) => [areaAt(u.city, u.location), u.city].filter(Boolean).join(", ");
 
 export const label = (allergen: string) => allergen.replace("_", " ");
 export const describeRules = ({ diet, allergens }: Pick<User, "diet" | "allergens">) => [DIETS[diet].rule, ...allergens.map((a) => `no ${label(a)}`)].join(", ");
@@ -82,7 +86,10 @@ export function PlaceFields({ value, onChange, withAddress }: { value: ProfileFo
   return (
     <>
       <div className="row">
-        <label>City<select value={value.city} onChange={(e) => onChange({ city: e.target.value })}>{CITIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label>City<select value={value.city} onChange={(e) => onChange({ city: e.target.value as City, area: "" })}>{CITIES.map((c) => <option key={c}>{c}</option>)}</select></label>
+        <label>Area<select value={value.area} onChange={(e) => onChange({ area: e.target.value })}><option value="">City centre</option>{Object.keys(AREAS[value.city]).map((a) => <option key={a}>{a}</option>)}</select></label>
+      </div>
+      <div>
         <label>Usual budget in ₹<input type="number" min={1} max={100000} step={1} placeholder="Optional" value={value.budget} onChange={(e) => onChange({ budget: e.target.value })} /></label>
       </div>
       {withAddress && <label>Delivery address<input required minLength={5} maxLength={300} autoComplete="street-address" value={value.address} onChange={(e) => onChange({ address: e.target.value })} /></label>}

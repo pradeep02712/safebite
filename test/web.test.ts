@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, expect, it } from "vitest";
+import { AREAS, areaAt, type City } from "../src/accounts/cities.ts";
 import { buildApp } from "../src/build-app.ts";
 import { ALLERGENS } from "../src/safety/allergens.ts";
 import { baseName, dishImage, MENU } from "../web/src/menu.ts";
@@ -22,6 +23,33 @@ it("starts a trial from the website, limited to that user's own food rules", asy
   expect(cookie).toMatch(/Secure/);
   const profile = await (await app.request("/api/profile", { headers: { Cookie: cookie.split(";")[0]! } })).json();
   expect(profile).toMatchObject({ user: { email: null, diet: "jain", allergens: ["soy"], city: "Pune" } });
+});
+
+it("starts delivery times from the area chosen on the website", async () => {
+  const app = buildApp(pool);
+  const start = async (area: string | null) => {
+    const res = await app.request("/api/auth/demo", { method: "POST", body: JSON.stringify({ diet: "nonveg", allergens: [], city: "Bengaluru", area }) });
+    const Cookie = res.headers.get("set-cookie")?.split(";")[0] ?? "";
+    if (res.status !== 201) return { status: res.status };
+    await app.request("/api/cart/items", { method: "POST", headers: { Cookie }, body: JSON.stringify({ dish_id: "D0001", quantity: 1 }) });
+    return { status: 201, ...((await (await app.request("/api/orders/preview", { method: "POST", headers: { Cookie }, body: "{}" })).json()) as any) };
+  };
+  const [centre, hsr, malleshwaram, unknown] = [await start(null), await start("HSR Layout"), await start("Malleshwaram"), await start("Bandra West")];
+  expect(centre.address).toBe("Bengaluru city centre (no address saved)");
+  expect(hsr.address).toBe("HSR Layout, Bengaluru (no full address saved)");
+  expect(new Set([centre, hsr, malleshwaram].map((p) => p.cart.eta_minutes)).size).toBeGreaterThan(1);
+  expect(unknown.status).toBe(400);
+});
+
+it("offers only areas inside the part of the city the restaurants cover", async () => {
+  const { rows } = await pool.query("select city, min(lat) - 0.02 s, max(lat) + 0.02 n, min(lng) - 0.02 w, max(lng) + 0.02 e from restaurants group by city");
+  for (const { city, s, n, w, e } of rows) {
+    for (const [name, p] of Object.entries(AREAS[city as City])) {
+      expect([name, p.lat > s && p.lat < n && p.lng > w && p.lng < e]).toEqual([name, true]);
+      expect(areaAt(city, p)).toBe(name);
+    }
+  }
+  expect(areaAt("Pune", null)).toBeNull();
 });
 
 it("serves the web app with strict headers, without hiding missing API routes", async () => {

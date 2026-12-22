@@ -22,12 +22,12 @@ export function Welcome({ onReady }: { onReady: (user: User) => void }) {
     setBusy(true);
     setError("");
     try {
-      const { address, ...rest } = toProfile(profile);
+      const { address, location, ...rest } = toProfile(profile);
       const { user } =
         mode === "demo"
-          ? await api<{ user: User }>("POST", "/auth/demo", rest)
+          ? await api<{ user: User }>("POST", "/auth/demo", { ...rest, area: profile.area || null })
           : mode === "signup"
-            ? await api<{ user: User }>("POST", "/auth/signup", { email, password, profile: { ...rest, address } })
+            ? await api<{ user: User }>("POST", "/auth/signup", { email, password, profile: { ...rest, address, location } })
             : await api<{ user: User }>("POST", "/auth/login", { email, password });
       onReady(user);
     } catch (err) {

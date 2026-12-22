@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
+import { areaAt } from "../accounts/cities.ts";
 import { emptyCart, readCart, withCart, type Cart, type CartItem } from "./cart.ts";
 import { CommerceError } from "./errors.ts";
 import { CANCELLABLE_STAGES, orderStatus, orderTimeline, type OrderStatus } from "./order-status.ts";
@@ -33,7 +34,11 @@ export interface Order {
   timeline: { status: OrderStatus; at: string }[];
 }
 
-const deliveryAddress = (shopper: Shopper) => shopper.address ?? `${shopper.city} city centre (no address saved)`;
+function deliveryAddress({ address, city, destination }: Shopper): string {
+  if (address !== null) return address;
+  const area = areaAt(city, destination);
+  return area ? `${area}, ${city} (no full address saved)` : `${city} city centre (no address saved)`;
+}
 
 /** Changes when anything the user agreed to changes: food, prices, address or dietary rules. */
 const fingerprint = (shopper: Shopper, cart: Cart) =>

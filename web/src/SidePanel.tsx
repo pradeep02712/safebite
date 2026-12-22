@@ -3,7 +3,7 @@ import { api, type Cart, type Group, type Order, type User } from "./api.ts";
 import { DishArt, DishName } from "./Bill.tsx";
 import { GroupCard } from "./GroupCard.tsx";
 import { Journey } from "./Journey.tsx";
-import { describeRules, DietField, fromUser, markFor, PlaceFields, Thali, toProfile, type ProfileForm } from "./ProfileFields.tsx";
+import { describeRules, DietField, fromUser, markFor, PlaceFields, placeName, Thali, toProfile, type ProfileForm } from "./ProfileFields.tsx";
 import { Mark } from "./marks.tsx";
 import { isFinished, NOW, STAGES } from "./stages.ts";
 import { ConfirmButton, Problem, Skeleton, Stepper } from "./ui.tsx";
@@ -180,8 +180,10 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
     e.preventDefault();
     setSaving(true);
     try {
-      const { address, city, ...rest } = toProfile(form);
-      const where = address !== (user.address ?? "") || city !== user.city ? { city, address } : {};
+      const { address, city, location, ...rest } = toProfile(form);
+      const moved = address !== (user.address ?? "") || city !== user.city;
+      // Sent only when something about the place changed, so a position saved another way is not lost.
+      const where = { ...(moved && { city, address }), ...((moved || form.area !== fromUser(user).area) && { location }) };
       onUser((await api<{ user: User }>("PATCH", "/profile", { ...rest, ...where })).user);
       setEditing(false);
       setError("");
@@ -198,7 +200,7 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
       <section className="card">
         <h2>Your food rules</h2>
         <p className="rules"><Mark type={markFor(user.diet)} silent /> {describeRules(user)}</p>
-        <p className="small">Delivering in {user.city}{user.budget !== null && `, usually under ₹${user.budget}`}</p>
+        <p className="small">Delivering in {placeName(user)}{user.budget !== null && `, usually under ₹${user.budget}`}</p>
         <button onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Change rules</button>
       </section>
     );

@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import type pg from "pg";
 import { z } from "zod";
-import { CITIES, parseCity } from "./accounts/cities.ts";
+import { AREAS, CITIES, parseCity } from "./accounts/cities.ts";
 import { startSession } from "./accounts/session.ts";
 import { issueToken } from "./accounts/tokens.ts";
 import { getUser } from "./accounts/users.ts";
@@ -33,6 +33,8 @@ const profileSchema = z.object({
     ctx.addIssue({ code: "custom", message: `Use one of ${CITIES.join(", ")}.` });
     return z.NEVER;
   }),
+  /** Sent by the website only. Without it, delivery is to the city centre. */
+  area: z.string().max(40).nullish(),
   budget: z.number().positive().max(1_000_000).transform(Math.ceil).nullish(),
 });
 
@@ -50,11 +52,13 @@ export function trialRoutes(db: pg.Pool, options: { trustProxy: boolean; secureC
     if (!(await limiter.take(ip))) return { response: fail(c, 429, "TOO_MANY_REQUESTS", "Too many trial users. Try again in a minute.") };
     const body = await readBody(c, profileSchema);
     if ("response" in body) return body;
-    const { diet, allergens, city, budget } = body.data;
+    const { diet, allergens, city, area, budget } = body.data;
+    const at = area && Object.hasOwn(AREAS[city], area) ? AREAS[city][area]! : null;
+    if (area && !at) return { response: fail(c, 400, "INVALID_INPUT", `area: Use one of ${Object.keys(AREAS[city]).join(", ")}, or leave it out.`) };
 
     await db.query("delete from users where email is null and created_at < now() - make_interval(days => $1)", [LIFETIME_DAYS]);
-    const { rows } = await db.query<{ id: string }>("insert into users (diet, allergens, city, budget) values ($1, $2, $3, $4) returning id", [
-      diet, allergens, city, budget ?? null,
+    const { rows } = await db.query<{ id: string }>("insert into users (diet, allergens, city, budget, lat, lng) values ($1, $2, $3, $4, $5, $6) returning id", [
+      diet, allergens, city, budget ?? null, at?.lat ?? null, at?.lng ?? null,
     ]);
     return rows[0]!;
   };

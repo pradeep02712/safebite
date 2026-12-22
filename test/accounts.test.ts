@@ -160,6 +160,12 @@ describe.concurrent("profiles", () => {
     expect(((await res.json()) as any).user).toMatchObject({ diet: "jain", budget: 400, allergens: ["peanut"], city: "Pune" });
   });
 
+  it("saves a new position without a new address", async () => {
+    const { cookie } = await signup();
+    const location = { lat: 18.507, lng: 73.808 };
+    expect(((await (await send("PATCH", "/profile", { location }, cookie)).json()) as any).user).toMatchObject({ location, address: PROFILE.address });
+  });
+
   it("does not keep an old map position for a new address", async () => {
     const { cookie } = await signup({ ...PROFILE, location: { lat: 18.52, lng: 73.85 } });
     expect((await send("PATCH", "/profile", { city: "Mumbai" }, cookie)).status).toBe(400);
