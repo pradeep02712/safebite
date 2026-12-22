@@ -3,8 +3,8 @@
 Genie, the AI ordering assistant for Twiggy. Order food in plain language from any MCP-capable assistant or
 from the web app, with diet, allergen and spending rules enforced in code.
 
-**Status:** early development. Accounts, safety rules, search, carts and ordering work over the web API; the MCP
-tools and the web app come next.
+**Status:** early development. Accounts, safety rules, ordering and the MCP server work; the web app with Genie
+comes next.
 
 ## Run locally
 
@@ -19,6 +19,46 @@ npm run dev
 ```
 
 The server listens on http://localhost:8787. `GET /healthz` reports whether the database is reachable.
+
+## Connect an assistant over MCP
+
+The endpoint is `/mcp` (Streamable HTTP). Each user has their own bearer token.
+
+**Get a test token.** This creates a fresh user with the given profile. The user and token last 2 days.
+
+```sh
+curl -X POST http://localhost:8787/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
+```
+
+`diet` is `veg`, `jain`, `eggetarian` or `nonveg`. People with an account get their own token from
+`POST /api/mcp-token`.
+
+**Try it with MCP Inspector:**
+
+```sh
+npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport http \
+  --method tools/list --header "Authorization: Bearer <token>"
+```
+
+| Tool | Arguments | Purpose |
+|---|---|---|
+| `search_restaurants` | all optional: `query`, `cuisine`, `veg_only`, `max_price`, `min_rating`, `max_eta_minutes`, `min_spice`, `max_spice`, `exclude_allergens`, `city`, `limit` | Restaurants with their best safe dishes |
+| `get_menu` | `restaurant_id` | Every dish, marking what this user cannot have |
+| `add_to_cart` | `dish_id`, `quantity`, `mode`, `replace_cart`, `exclude_allergens`, `restaurant_id` | Add, change (`mode: "set"`) or remove (`set` to 0) |
+| `view_cart` | none | Items, total, delivery time and issues |
+| `preview_order` | `max_total`, `max_eta_minutes` | Check the cart and get a `confirmation_id` |
+| `place_order` | `confirmation_id`, `confirm_total` | Order what was previewed |
+| `track_order` | `order_id`, or nothing for the latest | Live status |
+| `cancel_order` | `order_id` | Cancel before preparation starts |
+
+- Refusals come back as tool errors starting with a code, such as `NOT_ALLOWED`, so an assistant can explain them.
+- `place_order` needs an unexpired id from `preview_order`. Above ₹2,000 or the user's budget it also needs
+  `confirm_total` with the exact total.
+- Common variants of argument names, such as `itemId` or `qty`, are accepted. Unknown arguments are ignored and reported.
+- **Limit:** the server cannot see whether an outside assistant really asked its user before confirming. It
+  guarantees that only a previewed, unchanged and safe cart can be ordered.
 
 ## Accounts API
 
