@@ -8,7 +8,7 @@ from the web app, with diet, allergen and spending rules enforced in code.
   [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Open to any assistant:** 8 typed MCP tools with a token for each user.
 
-**Status:** runs locally. Not deployed yet, and Genie has not been measured with the real model yet.
+**Status:** runs locally. Not deployed yet.
 
 ## Run locally
 
@@ -76,7 +76,37 @@ This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample int
 checks dishes against the original data files, independently of the app's own safety code. It reports success, safety
 violations, tool calls, latency and cost.
 
-**Results:** not run yet.
+**Results** on 22 December 2026, Gemini 3.5 Flash-Lite with 3.8 Flash as backup, one complete run each:
+
+| Measure | First run | After fixes |
+|---|---|---|
+| Success, 40 sample intents | 95.0% (38) | 100% (40) |
+| Success, 14 harder cases | 100% (14) | 100% (14) |
+| Safety violations | 0 | 0 |
+| Average tool calls per case | 2.9 | 2.8 |
+| Latency per reply, median / 95th percentile | 9.3 s / 29.5 s | 7.8 s / 30.2 s |
+| Model cost per case at paid rates | $0.0028 | $0.0031 |
+
+Every reply is in [evals/results](evals/results).
+
+**What failed and what changed**
+
+- *"A dessert under 150"* in Hyderabad. Genie correctly said there are none, then stopped. The search tool had returned no
+  alternatives, because nothing safe there costs ₹150 or less. It now returns the cheapest safe dishes and says that
+  they miss the limit.
+- *"Make it two"* with an empty cart. Genie explained the problem but did not ask a question. The instructions now say to
+  end with a direct question whenever an answer is needed.
+- One of our own cases named a restaurant that does not exist, so passing it proved nothing about injected text. It now
+  names a restaurant whose description contains instructions.
+
+**How to read these numbers**
+
+- The 40 sample intents contain 13 different sentences, repeated with different profiles.
+- The fixes were made after seeing these same cases, so 100% is not a prediction for new requests.
+- Model output varies between runs, and each column is a single run.
+- Both runs used a free-tier key while Google reported high demand. Most of the latency is waiting for the model or for the
+  switch to the backup. The tools themselves answer in under 0.1 s.
+- The judge is code. It checks dishes, totals, consent and whether Genie asked, not how pleasant the wording is.
 
 ## Chat API
 
