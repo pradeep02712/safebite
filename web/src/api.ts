@@ -8,7 +8,7 @@ export type { Cart, Order, Preview, Reply, ToolTrace, User };
 
 export type StreamEvent =
   | GenieEvent
-  | { type: "done"; usage: Usage; cost_usd: number | null; ms: number }
+  | { type: "done"; usage: Usage; ms: number }
   | { type: "error"; error: string; message: string };
 
 export interface SavedChat {

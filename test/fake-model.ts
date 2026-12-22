@@ -8,6 +8,7 @@ export function scriptedModel(...steps: Step[]) {
   let next = 0;
   let id = 0;
   return new MockLanguageModelV4({
+    modelId: "gemini-3.5-flash-lite",
     doStream: async () => {
       const step = steps[next++];
       if (!step) throw new Error("The script has no more steps.");

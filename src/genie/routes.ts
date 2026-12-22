@@ -7,7 +7,6 @@ import { trackOrder } from "../commerce/orders.ts";
 import { fail, readBody } from "../http.ts";
 import { GenieOffline, runTurn, type GenieDeps } from "./agent.ts";
 import { deleteChat, loadChat } from "./chat-store.ts";
-import { costUsd } from "./pricing.ts";
 
 const chatSchema = z.strictObject({
   message: z.string().trim().min(1).max(1000),
@@ -15,7 +14,6 @@ const chatSchema = z.strictObject({
 });
 
 export interface GenieOptions extends GenieDeps {
-  modelName?: string;
   /** Messages allowed per user in ten minutes. */
   limiter?: AttemptLimiter;
   /** Messages allowed per day for the whole site, so nobody can run up the AI bill. */
@@ -23,7 +21,7 @@ export interface GenieOptions extends GenieDeps {
 }
 
 export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
-  const { pool, modelName = "unknown" } = options;
+  const { pool } = options;
   const app = new Hono<UserEnv>();
   const user = requireUser(pool);
   const limiter = options.limiter ?? new AttemptLimiter(40, 10 * 60_000);
@@ -63,7 +61,7 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
       try {
         // Keeps going if the browser disconnects, so the saved chat always matches the cart.
         const { usage } = await runTurn(options, userId, body.data, (event) => void send(event));
-        await send({ type: "done", usage, cost_usd: costUsd(modelName, usage), ms: Math.round(performance.now() - started) } as { type: string });
+        await send({ type: "done", usage, ms: Math.round(performance.now() - started) } as { type: string });
       } catch (err) {
         const offline = err instanceof GenieOffline;
         if (!offline) console.error("genie turn failed:", err);

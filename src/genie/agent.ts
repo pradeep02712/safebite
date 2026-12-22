@@ -3,6 +3,7 @@ import type pg from "pg";
 import type { Order, Preview } from "../commerce/orders.ts";
 import { loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace } from "./chat-store.ts";
 import { isPlainYes } from "./consent.ts";
+import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
 import { readStated, type Stated } from "./stated.ts";
 import { connectTools, type ToolReply, type TwiggyTools } from "./tools.ts";
@@ -11,6 +12,8 @@ import * as wording from "./wording.ts";
 export interface Usage {
   input_tokens: number;
   output_tokens: number;
+  /** Null when a model without a known price was used. */
+  cost_usd: number | null;
 }
 
 export type GenieEvent =
@@ -89,7 +92,7 @@ class TurnState {
   /** The preview this turn ends with. Null means the next "yes" agrees to nothing. */
   pending: Pending | null = null;
   order: Order | null = null;
-  usage: Usage = { input_tokens: 0, output_tokens: 0 };
+  usage: Usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
   readonly hinglish: boolean;
 
   constructor(
@@ -214,8 +217,13 @@ async function converse(turn: TurnState, model: LanguageModel, context: { system
     else if (part.type === "text-delta") turn.say(part.text);
     else if (part.type === "error") throw part.error;
     else if (part.type === "abort") throw new Error("The model took too long to answer.");
-    else if (part.type === "finish") {
-      turn.usage = { input_tokens: part.totalUsage.inputTokens ?? 0, output_tokens: part.totalUsage.outputTokens ?? 0 };
+    else if (part.type === "finish-step") {
+      // Priced step by step, because the backup model may have answered some of them.
+      const step = { input_tokens: part.usage.inputTokens ?? 0, output_tokens: part.usage.outputTokens ?? 0 };
+      const cost = costUsd(part.response.modelId, step);
+      turn.usage.input_tokens += step.input_tokens;
+      turn.usage.output_tokens += step.output_tokens;
+      turn.usage.cost_usd = cost === null || turn.usage.cost_usd === null ? null : turn.usage.cost_usd + cost;
     }
   }
 

@@ -7,6 +7,7 @@ import { changeCart, viewCart } from "../src/commerce/cart.ts";
 import { listOrders } from "../src/commerce/orders.ts";
 import { runTurn, type GenieEvent } from "../src/genie/agent.ts";
 import { loadChat } from "../src/genie/chat-store.ts";
+import { withBackup } from "../src/genie/model.ts";
 import { genieRoutes } from "../src/genie/routes.ts";
 import { scriptedModel } from "./fake-model.ts";
 import { createTestPool, insertUser } from "./test-db.ts";
@@ -137,6 +138,26 @@ describe("a model that misbehaves", () => {
   });
 });
 
+describe("backup model", () => {
+  it("takes over when the main model is overloaded, without repeating actions", async () => {
+    const p = await person();
+    const overloaded = scriptedModel(new Error("503 overloaded"), new Error("503 overloaded"));
+    const reply = await p.say("a dosa", withBackup(overloaded, addAndPreview()));
+    expect(reply.preview!.cart.total).toBe(343);
+    expect(reply.tools).toHaveLength(2);
+  });
+
+  it("takes over when the main model hangs, but not when it answers", async () => {
+    const hanging = scriptedModel();
+    hanging.doStream = ({ abortSignal }) => new Promise((_, reject) => abortSignal!.addEventListener("abort", () => reject(abortSignal!.reason)));
+    const p = await person();
+    expect((await p.say("hi", withBackup(hanging, scriptedModel({ say: "Hello from backup." }), 50))).text).toBe("Hello from backup.");
+    const unused = scriptedModel({ say: "Backup." });
+    expect((await p.say("hi", withBackup(scriptedModel({ say: "Hello from main." }), unused, 50))).text).toBe("Hello from main.");
+    expect(unused.doStreamCalls).toHaveLength(0);
+  });
+});
+
 describe("what the model is told", () => {
   it("includes the profile, the usual order and earlier messages, but no restaurant descriptions", async () => {
     const p = await person({ diet: "veg", allergens: ["peanut"] });
@@ -162,7 +183,7 @@ describe("chat over HTTP", () => {
   };
 
   it("streams tools, text, preview and cost, and remembers the chat", async () => {
-    const send = await request({ model: addAndPreview(), modelName: "gemini-3.8-flash" });
+    const send = await request({ model: addAndPreview() });
     const res = await send("POST", "/chat", { message: "a dosa" });
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     const stream = await res.text();

@@ -16,7 +16,6 @@ export interface AppOptions {
   trustProxy?: boolean;
   /** The model behind Genie. Without one, everything except free-form chat works. */
   model?: LanguageModel;
-  modelName?: string;
   dailyTurns?: number;
   /** Folder with the built web app. */
   webRoot?: string;

@@ -64,7 +64,7 @@ export function Chat({ saved, user, onChange }: { saved: SavedChat; user: User; 
           setPending({ confirmation_id: event.preview.confirmation_id, second_ask: event.second_ask });
         } else if (event.type === "order") updateReply((r) => ({ ...r, order: event.order }));
         else if (event.type === "error") update(({ running: _, ...m }) => ({ ...m, error: event.message }));
-        else update((m) => ({ ...m, stats: `${(event.ms / 1000).toFixed(1)} s${event.cost_usd ? ` · $${event.cost_usd.toFixed(4)}` : ""}` }));
+        else update((m) => ({ ...m, stats: `${(event.ms / 1000).toFixed(1)} s${event.usage.cost_usd ? ` · $${event.usage.cost_usd.toFixed(4)}` : ""}` }));
       });
     } catch (err) {
       update(({ running: _, ...m }) => ({ ...m, error: (err as Error).message }));

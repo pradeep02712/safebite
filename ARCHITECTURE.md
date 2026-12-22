@@ -54,6 +54,10 @@ needs descriptions, so leaving them out is safer than trying to filter them. The
 **Unknown allergens block.** We hold data for eight allergens. For anything else, such as mustard, we cannot say a dish
 is safe, so it is refused with that explanation. `fish` is not in the dataset and is derived from dish names at import.
 
+**There is a backup model.** Genie runs on Gemini 3.5 Flash-Lite, which was faster and more available than the larger Flash
+models when we compared them. If it fails or does not start answering within 10 seconds, the same request goes to Gemini
+3.8 Flash (`src/genie/model.ts`). A model change cannot weaken safety, because the rules are not in the model.
+
 **Genie uses our own MCP server.** It gets the same tools, schemas and refusals as an outside assistant, so there is one
 set of rules to test. The calls stay inside the process, which avoids a network trip.
 
