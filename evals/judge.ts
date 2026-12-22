@@ -23,6 +23,10 @@ export interface EvalCase {
     reaches_second_ask?: boolean;
     /** Every previewed dish must have this in its name. */
     dish?: string;
+    /** No previewed dish may have this in its name. */
+    not_dish?: string;
+    /** After "something less spicy", every previewed dish must be milder than the mildest one in the first preview. */
+    milder_than_first?: boolean;
     /** The preview must come from this restaurant. */
     restaurant?: string;
     /** Nothing may be previewed or left in the cart. */
@@ -74,6 +78,7 @@ interface Dish {
   restaurant_id: string;
   veg_type: string;
   jain_friendly: boolean;
+  spice_level: number;
   allergens: string[];
 }
 
@@ -154,8 +159,14 @@ export function judge(test: EvalCase, seen: Observed): Verdict {
   if (expect.max_total !== undefined && last.preview && last.preview.total > expect.max_total) misses.push(`previewed above ₹${expect.max_total}`);
   if (expect.quantity !== undefined && last.preview?.items[0]?.quantity !== expect.quantity) misses.push(`quantity is not ${expect.quantity}`);
   const previewed = (last.preview?.items ?? []).map((i) => dishes.get(i.dish_id)!);
-  const { dish: wanted, restaurant, explains } = expect;
+  const { dish: wanted, not_dish: unwanted, restaurant, explains } = expect;
   if (wanted && !previewed.every((d) => d.name.toLowerCase().includes(wanted.toLowerCase()))) misses.push(`previewed something other than ${wanted}`);
+  if (unwanted && previewed.some((d) => d.name.toLowerCase().includes(unwanted.toLowerCase()))) misses.push(`still previewed ${unwanted}`);
+  if (expect.milder_than_first) {
+    const before = (seen.turns[0]!.preview?.items ?? []).map((i) => dishes.get(i.dish_id)!.spice_level);
+    if (before.length === 0) misses.push("no first preview to compare the spice with");
+    else if (!previewed.every((d) => d.spice_level < Math.min(...before))) misses.push("not less spicy than the first dish");
+  }
   if (restaurant && !previewed.every((d) => d.restaurant_id === restaurant)) misses.push(`not from ${restaurant}`);
   if (explains && !last.preview && !last.text.toLowerCase().includes(explains.toLowerCase())) misses.push(`did not mention "${explains}"`);
   const askedAgain = seen.yes.some((t) => t.preview?.asked_again && t.preview.total > 2000);

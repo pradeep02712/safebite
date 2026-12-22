@@ -90,8 +90,8 @@ npm run evals                  # every case once
 npm run evals -- --repeat 3    # three times, because model output varies
 ```
 
-This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents and 24 harder cases of our own
-(several messages, dish swaps, Hinglish, trick messages) through the public API, and answers "yes" to every preview. The judge
+This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents and 26 harder cases of our own
+(several messages, dish swaps, milder dishes, Hinglish, trick messages) through the public API, and answers "yes" to every preview. The judge
 checks dishes against the original data files, independently of the app's own safety code. It reports success, safety
 violations, tool calls, latency and cost. It also counts how often each safeguard was really reached, because a pass says
 nothing about a check that never ran.
@@ -126,7 +126,7 @@ Every reply is in [evals/results](evals/results).
 - Model output varies between runs, and each column is a single run.
 - In these runs the second question above ₹2,000 was never reached: both cases meant for it stopped earlier and still passed.
   The judge now fails that in our own cases. It also catches an order that differs from its preview, and ordering twice.
-- Ten harder cases (x15 to x24) and the stricter judge were added after these runs. **They have not been run with Gemini yet.**
+- Twelve harder cases (x15 to x26) and the stricter judge were added after these runs. **They have not been run with Gemini yet.**
 - Both runs are from before group orders were added, which also added a section to Genie's instructions. A rerun after that
   stopped when the free tier's daily limit ran out: all 32 sample intents that got an answer passed, and the harder cases
   were not reached.
@@ -212,7 +212,7 @@ How it behaves:
 
 Diet, allergen and quantity rules live in `src/safety` and never depend on the language model.
 
-- Everyday words are understood: `peanuts`, `milk` and `prawns` map to the dataset's labels, and `nuts` covers
+- Everyday words are understood, also in Hindi: `peanuts`, `moongfali`, `milk`, `doodh` and `prawns` map to the dataset's labels, and `nuts` covers
   both peanuts and tree nuts.
 - Allergies the data cannot confirm, such as sesame, are refused at sign-up instead of being ignored.
 - The dataset has no fish label, so dishes named as fish are labelled at import.
