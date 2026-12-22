@@ -64,7 +64,14 @@ export const menuOutput = z.object({
   ),
 }) satisfies z.ZodType<Menu>;
 
-const item = z.object({ dish_id: z.string(), name: z.string(), quantity: z.number(), unit_price: z.number(), line_total: z.number() });
+const item = z.object({
+  dish_id: z.string(),
+  name: z.string(),
+  quantity: z.number(),
+  unit_price: z.number(),
+  line_total: z.number(),
+  for: z.string().optional().describe("The friend who picked this dish in a group order."),
+});
 
 export const cartOutput = z.object({
   restaurant: z.object({ restaurant_id: z.string(), name: z.string(), city: z.string() }).nullable(),

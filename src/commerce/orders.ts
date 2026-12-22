@@ -40,7 +40,7 @@ const fingerprint = (shopper: Shopper, cart: Cart) =>
   createHash("sha256")
     .update(
       JSON.stringify([
-        cart.items.map((i) => [i.dish_id, i.quantity, i.unit_price]),
+        cart.items.map((i) => [i.dish_id, i.quantity, i.unit_price, i.for ?? null]),
         [shopper.city, shopper.address, shopper.destination.lat, shopper.destination.lng],
         [shopper.diet, [...shopper.allergens].sort()],
       ]),
@@ -135,6 +135,7 @@ export function placeOrder(
     // Other unused previews must not order the same food again later.
     await db.query("delete from confirmations where user_id = $1 and order_id is null", [userId]);
     await emptyCart(db, userId);
+    await db.query("update groups set order_id = $2 where host_id = $1 and order_id is null", [userId, orderId]);
     return readOrder(db, userId, orderId);
   });
 }

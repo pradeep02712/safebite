@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type ErrorHandler } from "hono";
 import type pg from "pg";
 import { z } from "zod";
 import { requireSession, requireUser, type UserEnv } from "../accounts/session.ts";
@@ -10,7 +10,12 @@ import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from ".
 import { cartChangeSchema, placeOrderSchema, previewSchema, searchSchema } from "./schemas.ts";
 import { loadShopper } from "./shopper.ts";
 
-const STATUS: Partial<Record<CommerceErrorCode, 400 | 404>> = { NOT_FOUND: 404, INVALID_QUANTITY: 400 };
+const STATUS: Partial<Record<CommerceErrorCode, 400 | 401 | 404>> = { NOT_FOUND: 404, INVALID_QUANTITY: 400, NOT_IN_GROUP: 401 };
+
+export const onCommerceError: ErrorHandler = (err, c) => {
+  if (err instanceof CommerceError) return fail(c, STATUS[err.code] ?? 409, err.code, err.message);
+  throw err;
+};
 
 // Query strings carry only text, so numbers, booleans and lists are read from it first.
 const number = z.string().trim().min(1).transform(Number).optional();
@@ -33,10 +38,7 @@ export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number } =
   const app = new Hono<UserEnv>();
   const user = requireUser(db);
 
-  app.onError((err, c) => {
-    if (err instanceof CommerceError) return fail(c, STATUS[err.code] ?? 409, err.code, err.message);
-    throw err;
-  });
+  app.onError(onCommerceError);
 
   app.get("/restaurants", user, async (c) => {
     const input = parseInput(c, searchQuery, c.req.query());

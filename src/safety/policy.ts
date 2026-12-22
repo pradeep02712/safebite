@@ -30,6 +30,9 @@ const DIET_ALLOWS: Record<Diet, (dish: DishFacts) => boolean> = {
   nonveg: () => true,
 };
 
+/** The diet whose dishes everyone here can eat. Each diet in this list allows everything the one before it does. */
+export const strictestDiet = (diets: readonly Diet[]): Diet => (["jain", "veg", "eggetarian", "nonveg"] as const).find((d) => diets.includes(d)) ?? "nonveg";
+
 /** Every reason this person must not be served this dish. An empty list means it is allowed. */
 export function checkDish(profile: DietaryProfile, dish: DishFacts): Violation[] {
   const violations: Violation[] = [];

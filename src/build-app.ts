@@ -6,6 +6,7 @@ import { resolveToken } from "./accounts/tokens.ts";
 import { createApp } from "./app.ts";
 import { commerceRoutes } from "./commerce/routes.ts";
 import { genieRoutes } from "./genie/routes.ts";
+import { groupRoutes } from "./groups/routes.ts";
 import { twiggyServer } from "./mcp/server.ts";
 import { trialRoutes } from "./trial-users.ts";
 
@@ -31,6 +32,7 @@ export function buildApp(pool: pg.Pool, options: AppOptions = {}): Hono {
     api: new Hono()
       .route("/", accountRoutes(pool, { secureCookies: options.secureCookies ?? false }))
       .route("/", commerceRoutes(pool, options))
+      .route("/", groupRoutes(pool))
       .route("/", genieRoutes({ pool, ...options }))
       .route("/", trialRoutes(pool, { trustProxy: options.trustProxy ?? false, secureCookies: options.secureCookies ?? false })),
     ...(options.webRoot && { webRoot: options.webRoot }),

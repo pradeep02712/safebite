@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { parseAllergens } from "../safety/allergens.ts";
-import { checkDish, checkQuantity, MAX_QUANTITY, type DishFacts } from "../safety/policy.ts";
+import { checkDish, checkQuantity, MAX_QUANTITY, type Diet, type DishFacts } from "../safety/policy.ts";
 import { etaMinutes } from "./delivery.ts";
 import { CommerceError } from "./errors.ts";
 import { loadShopper, type Db, type Shopper } from "./shopper.ts";
@@ -11,6 +11,8 @@ export interface CartItem {
   quantity: number;
   unit_price: number;
   line_total: number;
+  /** The friend who picked it, in a group order. Absent for dishes the user or their assistant added. */
+  for?: string;
 }
 
 export interface CartIssue {
@@ -65,19 +67,26 @@ type CartRow = DishFacts & {
   is_open: boolean;
   lat: number;
   lng: number;
+  friend: string | null;
+  friend_diet: Diet | null;
 };
 
 export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   const { rows } = await db.query<CartRow>(
     `select i.dish_id, i.quantity, d.name, d.veg_type, d.jain_friendly, d.allergens, d.price, d.prep_minutes,
-            r.id restaurant_id, r.name restaurant, r.city, r.is_open, r.lat, r.lng
+            r.id restaurant_id, r.name restaurant, r.city, r.is_open, r.lat, r.lng, f.name friend, f.diet friend_diet
      from cart_items i join dishes d on d.id = i.dish_id join restaurants r on r.id = d.restaurant_id
-     where i.user_id = $1 order by i.dish_id`,
+     left join group_friends f on f.id = i.friend_id
+     where i.user_id = $1 order by i.dish_id, lower(f.name) nulls first`,
     [shopper.id],
   );
   const first = rows[0];
   const { known, unknown } = parseAllergens(shopper.allergens);
-  const issues: CartIssue[] = rows.flatMap((r) => [...checkDish(shopper, r), ...checkQuantity(r.quantity)]);
+  const issues: CartIssue[] = rows.flatMap((r) => [
+    // A friend's own pick follows their diet. Allergens apply to the whole table, because food gets shared.
+    ...checkDish({ diet: r.friend_diet ?? shopper.diet, allergens: shopper.allergens }, r),
+    ...checkQuantity(r.quantity),
+  ]);
   const deliverable = first !== undefined && first.city === shopper.city;
   if (first && !first.is_open) issues.push({ code: "RESTAURANT_CLOSED", message: `${first.restaurant} is closed and cannot take orders.` });
   if (first && !deliverable) {
@@ -85,7 +94,7 @@ export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   }
   return {
     restaurant: first ? { restaurant_id: first.restaurant_id, name: first.restaurant, city: first.city } : null,
-    items: rows.map((r) => ({ dish_id: r.dish_id, name: r.name, quantity: r.quantity, unit_price: r.price, line_total: r.price * r.quantity })),
+    items: rows.map((r) => ({ dish_id: r.dish_id, name: r.name, quantity: r.quantity, unit_price: r.price, line_total: r.price * r.quantity, ...(r.friend !== null && { for: r.friend }) })),
     total: rows.reduce((sum, r) => sum + r.price * r.quantity, 0),
     eta_minutes: deliverable ? etaMinutes(Math.max(...rows.map((r) => r.prep_minutes)), first, shopper.destination) : null,
     avoiding: [...known, ...unknown],
@@ -106,9 +115,11 @@ export interface CartChange {
   exclude_allergens?: string[];
 }
 
-export function changeCart(pool: pg.Pool, userId: string, change: CartChange): Promise<Cart> {
+/** Changes the user's own dishes, or those of `friendId` in their group order. Neither can touch the other's. */
+export function changeCart(pool: pg.Pool, userId: string, change: CartChange, friendId: string | null = null): Promise<Cart> {
   return withCart(pool, userId, async (db, profile) => {
     const shopper = await avoid(db, profile, change.exclude_allergens ?? []);
+    const friend = friendId === null ? null : await openFriend(db, userId, friendId);
     const { rows } = await db.query<DishFacts & { restaurant_id: string; restaurant: string; is_open: boolean }>(
       `select d.name, d.veg_type, d.jain_friendly, d.allergens, r.id restaurant_id, r.name restaurant, r.is_open
        from dishes d join restaurants r on r.id = d.restaurant_id where d.id = $1`,
@@ -123,12 +134,12 @@ export function changeCart(pool: pg.Pool, userId: string, change: CartChange): P
 
     const set = change.mode === "set";
     if (set && change.quantity === 0) {
-      await db.query("delete from cart_items where user_id = $1 and dish_id = $2", [userId, change.dish_id]);
+      await db.query("delete from cart_items where user_id = $1 and dish_id = $2 and friend_id is not distinct from $3", [userId, change.dish_id, friendId]);
       return readCart(db, shopper);
     }
 
     // Refused outright, so an unsafe dish never sits in the cart waiting to be noticed.
-    const [violation] = checkDish(shopper, dish);
+    const [violation] = checkDish({ diet: friend?.diet ?? shopper.diet, allergens: shopper.allergens }, dish);
     if (violation) throw new CommerceError("NOT_ALLOWED", `${violation.message} It was not added.`);
     if (!dish.is_open) throw new CommerceError("RESTAURANT_CLOSED", `${dish.restaurant} is closed and cannot take orders.`);
 
@@ -137,24 +148,36 @@ export function changeCart(pool: pg.Pool, userId: string, change: CartChange): P
       if (!change.replace_cart) {
         throw new CommerceError(
           "DIFFERENT_RESTAURANT",
-          `The cart holds food from ${current.restaurant.name}, and an order can come from one restaurant only. Ask the user before sending replace_cart: true.`,
+          `The cart holds food from ${current.restaurant.name}, and an order can come from one restaurant only. ${
+            current.items.some((i) => i.for) ? "It includes dishes friends picked, which would be removed too. " : ""
+          }Ask the user before sending replace_cart: true.`,
         );
       }
       await db.query("delete from cart_items where user_id = $1", [userId]);
     }
 
-    const already = set ? 0 : (current.items.find((i) => i.dish_id === change.dish_id)?.quantity ?? 0);
+    const already = set ? 0 : (current.items.find((i) => i.dish_id === change.dish_id && i.for === friend?.name)?.quantity ?? 0);
     const [badRequest] = checkQuantity(change.quantity);
     if (badRequest) throw new CommerceError("INVALID_QUANTITY", badRequest.message);
     if (checkQuantity(already + change.quantity).length > 0) {
       throw new CommerceError("INVALID_QUANTITY", `The cart already has ${already} of this dish, and the limit is ${MAX_QUANTITY}.`);
     }
     await db.query(
-      "insert into cart_items (user_id, dish_id, quantity) values ($1, $2, $3) on conflict (user_id, dish_id) do update set quantity = excluded.quantity",
-      [userId, change.dish_id, already + change.quantity],
+      "insert into cart_items (user_id, dish_id, quantity, friend_id) values ($1, $2, $3, $4) on conflict (user_id, dish_id, friend_id) do update set quantity = excluded.quantity",
+      [userId, change.dish_id, already + change.quantity, friendId],
     );
     return readCart(db, shopper);
   });
+}
+
+/** Read while holding the cart, so a friend who was removed, or whose group has ordered, cannot add anything. */
+async function openFriend(db: pg.PoolClient, userId: string, friendId: string): Promise<{ name: string; diet: Diet }> {
+  const { rows } = await db.query<{ name: string; diet: Diet }>(
+    "select f.name, f.diet from group_friends f join groups g on g.id = f.group_id where f.id = $1 and g.host_id = $2 and g.order_id is null",
+    [friendId, userId],
+  );
+  if (!rows[0]) throw new CommerceError("GROUP_CLOSED", "This group order is closed, so its dishes can no longer be changed.");
+  return rows[0];
 }
 
 /** Adds allergens to avoid for this cart. There is deliberately no way for an assistant to remove one. */
@@ -170,15 +193,18 @@ export async function viewCart(db: Db, userId: string): Promise<Cart> {
   return readCart(db, await loadShopper(db, userId));
 }
 
-/** Starts over: removes the dishes and the allergens mentioned for this cart. The profile is untouched. */
+/** Starts over: removes the user's dishes and the allergens mentioned for this cart. The profile and friends' dishes are untouched. */
 export function clearCart(pool: pg.Pool, userId: string): Promise<Cart> {
   return withCart(pool, userId, async (db) => {
-    await emptyCart(db, userId);
+    await db.query("delete from cart_items where user_id = $1 and friend_id is null", [userId]);
+    await forgetMentions(db, userId);
     return readCart(db, await loadShopper(db, userId));
   });
 }
 
 export async function emptyCart(db: pg.PoolClient, userId: string): Promise<void> {
   await db.query("delete from cart_items where user_id = $1", [userId]);
-  await db.query("update carts set extra_allergens = '{}' where user_id = $1", [userId]);
+  await forgetMentions(db, userId);
 }
+
+const forgetMentions = (db: pg.PoolClient, userId: string) => db.query("update carts set extra_allergens = '{}' where user_id = $1", [userId]);

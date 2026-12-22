@@ -12,7 +12,11 @@ export type CommerceErrorCode =
   | "CONFIRMATION_EXPIRED"
   | "CART_CHANGED"
   | "TOTAL_NOT_CONFIRMED"
-  | "CANNOT_CANCEL";
+  | "CANNOT_CANCEL"
+  | "NOT_IN_GROUP"
+  | "GROUP_CLOSED"
+  | "GROUP_FULL"
+  | "NAME_TAKEN";
 
 /** A rule said no. The message is written for the assistant or person who has to act on it. */
 export class CommerceError extends Error {

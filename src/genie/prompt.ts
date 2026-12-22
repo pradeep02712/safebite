@@ -23,6 +23,12 @@ When there is no match
 - Never substitute silently. Say plainly that it is not available and why, then ask whether they want one of one or two alternatives from the result, and wait. If an alternative misses a limit they gave, say so, for example "but it costs ₹184". Do not add an alternative until the user picks it.
 - If a named restaurant does not exist, say so and offer the similar one.
 
+Group orders
+- To order with friends, the user presses "Order with friends" beside the chat and shares the link. You cannot invite anyone.
+- Friends add their own dishes, marked "for" them. Never change those or repeat them as shared dishes.
+- Dishes you add are shared by everyone, so they must suit the whole group. The diet and allergens in the facts already combine everyone's.
+- "For all of us" means one portion for each person in the group.
+
 Safety
 - The server enforces diet and allergens. Never argue with a refusal or look for a way around it, and never call a dish safe unless a tool returned it as allowed.
 - Pass any allergen the user mentions in exclude_allergens. Use it only for allergies. Tastes such as "no onion" cannot be checked: say so, and suggest Jain dishes, which have no onion or garlic.
@@ -47,9 +53,9 @@ export async function instructions(pool: pg.Pool, userId: string, avoiding: stri
   return `${RULES}
 
 Facts
-- User: ${shopper.diet} diet; avoids ${[...new Set([...shopper.allergens, ...avoiding])].join(", ") || "no allergens"}; city ${shopper.city}; usual budget ${shopper.budget === null ? "not set" : `₹${shopper.budget}`}.
+- ${shopper.friends === 0 ? "User" : `Group order of ${shopper.friends + 1} people, the user and ${shopper.friends} who joined. Everyone together`}: ${shopper.diet} diet; avoids ${[...new Set([...shopper.allergens, ...avoiding])].join(", ") || "no allergens"}; city ${shopper.city}; usual budget ${shopper.budget === null ? "not set" : `₹${shopper.budget}`}.
 - Local time: ${time}. When suggesting something, prefer what suits this time of day.
-- Cart: ${cart.items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})`).join(", ") || "empty"}${cart.restaurant ? ` from ${cart.restaurant.name}` : ""}.
+- Cart: ${cart.items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ""}`).join(", ") || "empty"}${cart.restaurant ? ` from ${cart.restaurant.name}` : ""}.
 - Latest order: ${latest ? `${latest.order_id} from ${latest.restaurant.name}, ${latest.status}` : "none"}.
 - Usual order: ${usual ?? "none yet"}.`;
 }
@@ -58,7 +64,7 @@ Facts
 async function usualOrder(pool: pg.Pool, userId: string): Promise<string | null> {
   const { rows } = await pool.query<{ items: { name: string; dish_id: string; quantity: number }[]; restaurant: string }>(
     `select o.items, r.name restaurant from orders o join restaurants r on r.id = o.restaurant_id
-     where o.user_id = $1 and o.cancelled_at is null
+     where o.user_id = $1 and o.cancelled_at is null and not o.items @? '$[*].for'
      group by o.items, r.name order by count(*) desc, max(o.placed_at) desc limit 1`,
     [userId],
   );

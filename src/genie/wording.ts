@@ -7,7 +7,7 @@ export const isHinglish = (text: string): boolean => HINGLISH.test(text);
 
 export function askToConfirm(preview: Preview, hinglish: boolean): string {
   const { cart, address } = preview;
-  const items = cart.items.map((i) => `${i.quantity} × ${i.name} (₹${i.line_total})`).join(", ");
+  const items = cart.items.map((i) => `${i.quantity} × ${i.name}${i.for ? (hinglish ? ` ${i.for} ke liye` : ` for ${i.for}`) : ""} (₹${i.line_total})`).join(", ");
   return hinglish
     ? `Aapka order: ${items}, ${cart.restaurant!.name} se. Total ₹${cart.total}, lagbhag ${cart.eta_minutes} minute mein, address: ${address}. Order kar doon? "Haan" boliye.`
     : `Here is your order: ${items} from ${cart.restaurant!.name}. Total ₹${cart.total}, arriving in about ${cart.eta_minutes} minutes at ${address}. Shall I place it?`;
