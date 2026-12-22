@@ -1,7 +1,7 @@
 import { serve } from "@hono/node-server";
 import { McpServer } from "@modelcontextprotocol/server";
 import { createApp } from "./app.ts";
-import { createPool } from "./db.ts";
+import { createPool } from "./db/pool.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set. Copy .env.example to .env.");

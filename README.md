@@ -14,6 +14,7 @@ Requires Node 22+ and Docker.
 npm install
 cp .env.example .env
 npm run db:up
+npm run db:setup
 npm run dev
 ```
 

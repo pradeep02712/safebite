@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "db:up": "docker compose up -d --wait",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "db:setup": "tsx --env-file-if-exists=.env scripts/db-setup.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",
