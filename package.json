@@ -16,7 +16,8 @@
     "db:down": "docker compose down",
     "db:setup": "tsx --env-file-if-exists=.env scripts/db-setup.ts",
     "dev:web": "vite -c web/vite.config.ts",
-    "build": "vite build -c web/vite.config.ts"
+    "build": "vite build -c web/vite.config.ts",
+    "evals": "tsx evals/run.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.148",
