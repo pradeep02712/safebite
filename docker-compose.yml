@@ -1,0 +1,20 @@
+# Local development database only. Production uses a hosted Postgres.
+name: safebite
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: safebite
+      POSTGRES_PASSWORD: safebite_local
+      POSTGRES_DB: safebite
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safebite"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+volumes:
+  db:
