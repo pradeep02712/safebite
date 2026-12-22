@@ -1,0 +1,14 @@
+{
+  "name": "safebite-pictures",
+  "private": true,
+  "type": "module",
+  "description": "Models and renders the pictures in web/public. Kept apart so the app itself needs none of this.",
+  "scripts": { "draw": "node draw.mjs" },
+  "dependencies": {
+    "esbuild": "^0.28.0",
+    "playwright-core": "^1.50.0",
+    "three": "0.170.0",
+    "three-gpu-pathtracer": "0.0.23",
+    "three-mesh-bvh": "0.7.8"
+  }
+}

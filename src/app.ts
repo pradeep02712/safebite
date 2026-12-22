@@ -95,7 +95,7 @@ export function createApp(deps: AppDeps): Hono {
     app.get("*", compress(), async (c, next) => {
       await next();
       // Built files have a hash in their name and never change. The page naming them must be fresh after each deploy.
-      if (c.res.ok) c.res.headers.set("Cache-Control", c.req.path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : c.req.path.startsWith("/dishes/") ? "public, max-age=86400" : "no-cache");
+      if (c.res.ok) c.res.headers.set("Cache-Control", c.req.path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : /^\/(dishes|art)\//.test(c.req.path) ? "public, max-age=86400" : "no-cache");
     }, serveStatic({ root: deps.webRoot }));
   }
 

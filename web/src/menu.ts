@@ -2,7 +2,7 @@ import type { DishFacts } from "../../src/safety/policy.ts";
 
 /** "Medu Vada (Large)" and "Medu Vada (Coastal) (Large)" are the same dish as "Medu Vada". */
 export const baseName = (name: string) => name.replace(/( \([^)]*\))+$/, "");
-export const dishImage = (name: string) => `/dishes/${baseName(name).toLowerCase().replaceAll(" ", "-")}.svg`;
+export const dishImage = (name: string) => `/dishes/${baseName(name).toLowerCase().replaceAll(" ", "-")}.webp`;
 
 /** Every kind of dish sold. A dish has the same ingredients at every restaurant, and a test compares this list with the database. */
 export const MENU: DishFacts[] = [

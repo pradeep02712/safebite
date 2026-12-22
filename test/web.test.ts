@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, expect, it } from "vitest";
 import { buildApp } from "../src/build-app.ts";
+import { ALLERGENS } from "../src/safety/allergens.ts";
 import { baseName, dishImage, MENU } from "../web/src/menu.ts";
 import { createTestPool } from "./test-db.ts";
 
@@ -45,4 +46,5 @@ it("knows the true ingredients of every dish it shows before login, and has a pi
   const facts = (d: (typeof MENU)[number]) => JSON.stringify([baseName(d.name), d.veg_type, d.jain_friendly, [...d.allergens].sort()]);
   expect(new Set(rows.map(facts))).toEqual(new Set(MENU.map(facts)));
   expect(MENU.filter((d) => !existsSync(join("web/public", dishImage(d.name))))).toEqual([]);
+  expect(["plate", "street", "rider", ...ALLERGENS].filter((name) => !existsSync(`web/public/art/${name}.webp`))).toEqual([]);
 });
