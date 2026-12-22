@@ -91,6 +91,6 @@ one-message-at-a-time rule are rows in Postgres, counted in one statement that p
 - Anyone with a group link can join until the order is placed. The host sees who joined and can remove them.
 - The host sees friends' allergies, and the join page says so. Friends see how many dishes are hidden, but not whose allergy hid them.
 - Vercel ends a request after 5 minutes. Order tracking reconnects by itself, and Genie stops long before that.
-- Delivery time is preparation plus straight-line travel at 25 km/h, measured from the city centre when no map position is
-  saved. The web app asks for an address but does not look up its position.
+- Delivery time is preparation plus straight-line travel at 25 km/h, measured from the approximate centre of the chosen
+  area, or of the city when none is chosen. The written address is not looked up on a map.
 - The chat remembers 30 turns and sends the last 10 to the model.

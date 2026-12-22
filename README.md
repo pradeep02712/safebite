@@ -24,7 +24,8 @@ npm run build
 npm run dev
 ```
 
-Open http://localhost:8787 and choose **Try it now**, which needs no account. `GET /healthz` reports whether the database is reachable.
+Open http://localhost:8787 and choose **Try it now**, which needs no account. `GET /healthz` reports whether the database is reachable, and
+`GET /api/genie/health` whether Genie is answering.
 
 ## Deploy
 
@@ -34,6 +35,9 @@ Open http://localhost:8787 and choose **Try it now**, which needs no account. `G
 2. Under **Storage**, create a Neon database in **Singapore** and connect it to the project. This sets `DATABASE_URL`.
 3. Under **Settings > Environment Variables**, add `GEMINI_API_KEY`.
 4. Redeploy, then open `/healthz` on the new address. It should answer `{"status":"ok"}`.
+5. Point an uptime monitor at `/api/genie/health`. It answers 503 after two failed replies in a row, for example when the Gemini
+   quota is used up, until a reply succeeds or 15 minutes pass. It counts real messages, so it costs no quota, but it
+   cannot notice a problem while nobody is chatting.
 
 A free Gemini key allows 500 requests a day to the main model, and one food request uses about 3 or 4. That is roughly 150
 food requests a day for the whole site. When it runs out, Genie says it is busy, and ordering through MCP still works.
@@ -199,8 +203,8 @@ How it behaves:
   spelling mistakes are corrected. A dish must match by its own name, because a place called Dosa Point may sell crab.
 - **Search explains empty results.** It says whether a dish is not sold in the city, closed, unsafe for this user or
   outside the filters, and offers safe alternatives.
-- **Delivery estimate** = preparation time + travel at 25 km/h in a straight line. Without a saved position, travel is
-  measured from the city centre.
+- **Delivery estimate** = preparation time + travel at 25 km/h in a straight line. Travel starts from the area
+  chosen on the website, or from the city centre when none is chosen.
 - **Closed restaurants** are those with `is_open: false`, as the dataset defines. `open_hours` is shown for information.
 - **Confirmation ids** last 10 minutes, belong to one user, and stop working if the cart, prices, address or dietary
   profile change. Sending one twice returns the same order.

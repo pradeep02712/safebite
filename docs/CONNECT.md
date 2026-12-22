@@ -58,10 +58,12 @@ Check that `safebite` is on in Cursor's MCP settings, then ask in the agent chat
 
 ### Claude on the web, desktop and phone
 
-This depends on your account. Add a custom connector with the address above, choose no sign-in, and under **Request headers** add
-`Authorization` with the value `Bearer YOUR_TOKEN`. Anthropic describes request headers as a
-[beta for some organizations](https://claude.com/docs/connectors/custom/add-unlisted). If you do not see that section, use
-Claude Code or Cursor: SafeBite does not offer the OAuth sign-in that the connector would need instead.
+Add a custom connector with the address above, choose no sign-in, and under **Request headers** (or **Add extra header**) add
+`Authorization` with the value `Bearer YOUR_TOKEN`, including the word `Bearer`. Anthropic says this is
+[available on every plan](https://claude.com/docs/connectors/custom/add-unlisted).
+
+- To change the token later, remove the connector and add it again.
+- On Team and Enterprise plans an owner adds the connector, and everyone then orders as the same SafeBite user.
 
 ### Any other assistant
 
