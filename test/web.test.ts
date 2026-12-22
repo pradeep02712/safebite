@@ -1,8 +1,10 @@
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterAll, expect, it } from "vitest";
 import { buildApp } from "../src/build-app.ts";
+import { baseName, dishImage, MENU } from "../web/src/menu.ts";
 import { createTestPool } from "./test-db.ts";
 
 const pool = await createTestPool("web");
@@ -36,4 +38,11 @@ it("serves the web app with strict headers, without hiding missing API routes", 
   expect((await app.request("/api/nothing")).status).toBe(404);
   expect((await app.request("/../package.json")).status).toBe(404);
   expect((await app.request("/mcp")).status).toBe(401);
+});
+
+it("knows the true ingredients of every dish it shows before login, and has a picture of each", async () => {
+  const { rows } = await pool.query("select name, veg_type, jain_friendly, allergens from dishes");
+  const facts = (d: (typeof MENU)[number]) => JSON.stringify([baseName(d.name), d.veg_type, d.jain_friendly, [...d.allergens].sort()]);
+  expect(new Set(rows.map(facts))).toEqual(new Set(MENU.map(facts)));
+  expect(MENU.filter((d) => !existsSync(join("web/public", dishImage(d.name))))).toEqual([]);
 });
