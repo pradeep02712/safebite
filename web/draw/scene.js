@@ -1,5 +1,6 @@
 // Runs in the browser: builds one model, traces its light, and hands back a finished picture.
-import { WebGLPathTracer } from "three-gpu-pathtracer";
+import { DenoiseMaterial, WebGLPathTracer } from "three-gpu-pathtracer";
+import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import * as dishes from "./dishes.js";
 import { studio, THREE } from "./kit.js";
 import { rider, street } from "./street.js";
@@ -8,15 +9,15 @@ import * as thali from "./thali.js";
 const above = (fov, size) => ({ from: [0, 60, 0.001], to: [0, 0, 0], up: [0, 0, -1], fov, size: [size, size] });
 const picture = (folder, build, look, width, shadow = false) => ({ folder, build, look, width, shadow });
 export const PICTURES = {
-  plate: picture("art", () => thali.thali({ full: false }), above(9.7, 1100), 840),
-  ...Object.fromEntries(thali.BOWLS.map((b) => [b, picture("art", () => thali.single(b), above(2.33, 420), 224)])),
+  plate: picture("art", () => thali.thali({ full: false }), above(9.7, 1100), 960),
+  ...Object.fromEntries(thali.BOWLS.map((b) => [b, picture("art", () => thali.single(b), above(2.33, 640), 320)])),
   rider: picture("art", rider, { from: [0, 13, 40], to: [0, 1.5, 0], fov: 5, size: [440, 440] }, 300),
   street: picture("art", street, { from: [0, 13, 40], to: [0, 1.75, 0.4], fov: 8.7, size: [1760, 560] }, 1400),
   ...Object.fromEntries(Object.entries(dishes.parts).map(([name, build]) => [name, picture("dishes", build, { from: [0, 32, 31], to: [0, 0.02, 0], fov: 5.5, size: [840, 840] }, 420, true)])),
 };
 window.list = () => Object.entries(PICTURES).map(([name, { folder }]) => ({ name, folder }));
 
-const PIECE = 440, MARGIN = 2;
+const PIECE = 440, MARGIN = 8;
 window.draw = async (name, samples, scale = 1) => {
   const { build, look, width, shadow } = PICTURES[name];
   const [w, h] = look.size.map((n) => Math.round(n * scale));
@@ -46,6 +47,10 @@ window.draw = async (name, samples, scale = 1) => {
   const tiles = Math.max(3, Math.ceil(Math.sqrt((cw * ch) / 16000)));
   tracer.tiles.set(tiles, tiles);
   tracer.setScene(scene, camera);
+  // Pictures shown at nearly the size they are drawn need their grain cleaned. The margin around each piece hides the seams.
+  const clean = width / look.size[0] > 0.7;
+  const denoise = new FullScreenQuad(new DenoiseMaterial({ sigma: 2.6, threshold: 0.045, kSigma: 1.2, transparent: true, blending: THREE.NoBlending, premultipliedAlpha: true }));
+
   const whole = Object.assign(document.createElement("canvas"), { width: w, height: h });
   for (let i = 0; i < cols * rows; i++) {
     const x = (i % cols) * pw, y = Math.floor(i / cols) * ph;
@@ -55,6 +60,12 @@ window.draw = async (name, samples, scale = 1) => {
     while (tracer.samples < samples) {
       tracer.renderSample();
       await new Promise((next) => setTimeout(next));
+    }
+    if (clean) {
+      denoise.material.map = tracer.target.texture;
+      renderer.setRenderTarget(null);
+      renderer.clear();
+      denoise.render(renderer);
     }
     if (renderer.getContext().isContextLost()) throw new Error("The graphics chip was reset. Run this picture again.");
     whole.getContext("2d").drawImage(renderer.domElement, MARGIN, MARGIN, pw, ph, x, y, pw, ph);
