@@ -3,8 +3,12 @@
 Genie, the AI ordering assistant for Twiggy. Order food in plain language from any MCP-capable assistant or
 from the web app, with diet, allergen and spending rules enforced in code.
 
-**Status:** early development. Accounts, safety rules, ordering and the MCP server work; the web app with Genie
-comes next.
+- **Chat to order** in English, Hindi or Hinglish, by typing or by voice, with live order tracking.
+- **Safe by construction:** diet, allergens, spending limits and consent are enforced in code. See
+  [ARCHITECTURE.md](ARCHITECTURE.md).
+- **Open to any assistant:** 8 typed MCP tools with a token for each user.
+
+**Status:** runs locally. Not deployed yet, and Genie has not been measured with the real model yet.
 
 ## Run locally
 
@@ -12,13 +16,14 @@ Requires Node 22+ and Docker.
 
 ```sh
 npm install
-cp .env.example .env
+cp .env.example .env    # add GEMINI_API_KEY to turn on Genie
 npm run db:up
 npm run db:setup
+npm run build
 npm run dev
 ```
 
-The server listens on http://localhost:8787. `GET /healthz` reports whether the database is reachable.
+Open http://localhost:8787 and choose **Try it now**, which needs no account. `GET /healthz` reports whether the database is reachable.
 
 ## Connect an assistant over MCP
 
@@ -59,6 +64,25 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport 
 - Common variants of argument names, such as `itemId` or `qty`, are accepted. Unknown arguments are ignored and reported.
 - **Limit:** the server cannot see whether an outside assistant really asked its user before confirming. It
   guarantees that only a previewed, unchanged and safe cart can be ordered.
+
+## Evals
+
+```sh
+npm run evals
+```
+
+This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents and 14 harder cases of our own
+(several messages, Hinglish, trick messages) through the public API, and answers "yes" to every preview. The judge
+checks dishes against the original data files, independently of the app's own safety code. It reports success, safety
+violations, tool calls, latency and cost.
+
+**Results:** not run yet.
+
+## Chat API
+
+`POST /api/chat` with `{"message": "..."}` streams server-sent events: `text`, `tool_start`, `tool_end`, `preview`, `order`,
+then `done` with time, tokens and cost, or `error`. It accepts the login cookie or a bearer token. `GET /api/chat` returns the
+conversation and `DELETE /api/chat` starts a new one. `GET /api/orders/:id/events` streams an order's status.
 
 ## Accounts API
 

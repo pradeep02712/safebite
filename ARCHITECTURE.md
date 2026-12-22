@@ -1,0 +1,73 @@
+# Architecture
+
+One Node process serves everything: the web app, the commerce API, the MCP server and Genie. Postgres holds all
+state. One idea runs through it: **the model proposes, code decides.**
+
+```mermaid
+flowchart LR
+  Web[Web app] -->|session cookie| Genie[Genie agent]
+  Web --> API[Commerce API]
+  Ext[Claude, Inspector, any MCP client] -->|bearer token| MCP[MCP server, 8 tools]
+  Genie -->|MCP, in process| MCP
+  Genie <-->|text and tool calls| LLM[Gemini]
+  API --> Core[Commerce core]
+  MCP --> Core
+  Core --> Policy[Safety policy]
+  Core --> DB[(Postgres)]
+```
+
+## Where things live
+
+| Folder | Responsibility |
+|---|---|
+| `src/safety` | Diet, allergen and quantity rules. Pure functions, the only place these rules exist |
+| `src/commerce` | Search, menus, carts, orders, delivery estimates and the status simulator |
+| `src/mcp` | The 8 tools with typed input and output, over the commerce core |
+| `src/genie` | The agent loop, consent, stated limits, chat history, streaming |
+| `src/accounts` | Accounts, profiles, sessions and tokens |
+| `web` | React app |
+| `evals` | Cases, an independent judge and the runner |
+
+## Decisions
+
+**The confirmation id lives in code, not in the prompt.** A prompt is a request that a model can forget, or be talked
+out of. `preview_order` stores an id together with a fingerprint of the dishes, quantities, prices, address and food
+rules. `place_order` recomputes the fingerprint under a lock and refuses if anything differs. The id lasts 10 minutes and
+works for one user. Sending it twice returns the same order, so a retry cannot order twice.
+
+**Genie's model is never given `place_order`.** After a preview, code asks the question and code reads the answer.
+Only a message that is nothing but a yes counts (`src/genie/consent.ts`). "Yes, but make it two" goes back to the
+model, which must preview again. Any other message withdraws the preview, so a later "yes" cannot be mistaken for
+consent to an old order. The cost is that some genuine but wordy agreements need one more "yes".
+
+**When Genie asks and when it acts.** Searching and adding to a cart can be undone, so Genie does them without asking.
+Ordering spends money, so it always asks. Above ₹2,000, or above the user's usual budget, it asks twice, the second
+time with the exact total. It asks a clarifying question only when a request names no dish, cuisine, taste or limit.
+
+**The user's own words are read by code as well.** If someone writes "no peanuts, under 300", `src/genie/stated.ts`
+extracts both. The allergen is added to every later search and cart change, and the limit is applied to that turn's
+preview, even if the model forgets them. The model can add restrictions but has no way to remove one.
+
+**Restaurant descriptions are not imported.** Eight of them contain instructions aimed at assistants. No feature
+needs descriptions, so leaving them out is safer than trying to filter them. The prompt also says tool results are data.
+
+**Unknown allergens block.** We hold data for eight allergens. For anything else, such as mustard, we cannot say a dish
+is safe, so it is refused with that explanation. `fish` is not in the dataset and is derived from dish names at import.
+
+**Genie uses our own MCP server.** It gets the same tools, schemas and refusals as an outside assistant, so there is one
+set of rules to test. The calls stay inside the process, which avoids a network trip.
+
+**Order status is computed from the clock.** Each stage lasts 30 seconds and status is worked out from `placed_at`. There
+is no background job, so a restart cannot lose or freeze an order. Live tracking pushes changes over server-sent events.
+
+**One cart, one restaurant, no fees.** The dataset has no fee data, so the total is exactly the sum of the dishes.
+
+## Limits
+
+- An outside assistant can call `place_order` without truly asking its user. The server cannot see that conversation. It
+  guarantees only that the order matches a recent preview and passes every rule.
+- Allergen safety is only as good as the dataset. There is no information on cross-contamination.
+- Rate limits and the one-message-at-a-time rule are kept in memory, so this runs as a single instance.
+- Delivery time is preparation plus straight-line travel at 25 km/h, measured from the city centre when no map position is
+  saved. The web app asks for an address but does not look up its position.
+- The chat remembers 30 turns and sends the last 10 to the model.
