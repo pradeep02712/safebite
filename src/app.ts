@@ -89,7 +89,13 @@ export function createApp(deps: AppDeps): Hono {
     return mcp.fetch(c.req.raw, { authInfo, parsedBody: normalizeToolCall(body) });
   });
 
-  if (deps.webRoot) app.get("*", serveStatic({ root: deps.webRoot }));
+  if (deps.webRoot) {
+    app.get("*", async (c, next) => {
+      await next();
+      // Built files have a hash in their name and never change. The page naming them must be fresh after each deploy.
+      if (c.res.ok) c.res.headers.set("Cache-Control", c.req.path.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache");
+    }, serveStatic({ root: deps.webRoot }));
+  }
 
   return app;
 }
