@@ -18,6 +18,9 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 | The chat page went blank on the first message in current Chrome | Using the app in a real browser | Fixed the cause and added an error screen |
 | The production image crashed at startup because a needed package was marked as development-only | Running the real image on an empty database | Moved it to the production packages |
 | The random order test reported an unconfirmed large order | The test itself. The order was fine and the test was wrong | Judged from the totals actually sent, plus a direct test of the race |
+| Genie said there were no desserts and stopped, without offering anything else | The first complete eval with the real model | Search now returns the closest safe dishes |
+| One eval case named a restaurant that does not exist, so its pass meant nothing | Checking the replies against the data | It now names a restaurant with injected text |
+| Browsers could keep showing an old copy of the web app after an update | Using the app in a browser after a rebuild | The page is now checked for a new version on every visit |
 
 ## How to check the claims
 
