@@ -1,0 +1,162 @@
+import { randomUUID } from "node:crypto";
+import { McpServer } from "@modelcontextprotocol/server";
+import { afterAll, describe, expect, it, vi } from "vitest";
+import { LoginLimiter } from "../src/accounts/login-limiter.ts";
+import { accountRoutes } from "../src/accounts/routes.ts";
+import { resolveToken } from "../src/accounts/tokens.ts";
+import { createApp } from "../src/app.ts";
+import { createPool } from "../src/db/pool.ts";
+import { TEST_DATABASE_URL } from "./test-db.ts";
+
+const pool = createPool(TEST_DATABASE_URL);
+afterAll(() => pool.end());
+
+const app = createApp({
+  verifyToken: async (token) => {
+    const found = await resolveToken(pool, token, "mcp");
+    return found && { token, clientId: found.userId, scopes: [] };
+  },
+  createMcpServer: () => new McpServer({ name: "t", version: "0" }),
+  checkHealth: async () => {},
+  api: accountRoutes(pool, { secureCookies: true }),
+});
+
+// Password hashing is slow by design, so these tests run side by side.
+vi.setConfig({ testTimeout: 30_000 });
+
+const PASSWORD = "correct horse 1";
+const PROFILE = { diet: "veg", allergens: ["Peanuts"], city: "Pune", address: "12 FC Road, Shivajinagar" };
+const newEmail = () => `${randomUUID()}@example.com`;
+
+const send = (method: string, path: string, body?: unknown, cookie?: string, headers: Record<string, string> = {}) =>
+  app.request(`http://localhost/api${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}), ...headers },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+async function signup(profile: object = PROFILE, email = newEmail()) {
+  const res = await send("POST", "/auth/signup", { email, password: PASSWORD, profile });
+  const setCookie = res.headers.get("set-cookie") ?? "";
+  return { res, email, setCookie, cookie: setCookie.split(";")[0]!, user: ((await res.json()) as any).user };
+}
+
+describe.concurrent("sign up and log in", () => {
+  it("creates an account with a protected session cookie", async () => {
+    const { res, user, setCookie, cookie, email } = await signup();
+    expect(res.status).toBe(201);
+    expect(user).toEqual({ id: expect.any(String), email, diet: "veg", allergens: ["peanut"], city: "Pune", address: PROFILE.address, location: null, budget: null });
+    for (const flag of ["HttpOnly", "Secure", "SameSite=Lax"]) expect(setCookie).toContain(flag);
+    expect(((await (await send("GET", "/profile", undefined, cookie)).json()) as any).user.id).toBe(user.id);
+  });
+
+  it("stores neither the password nor the session token", async () => {
+    const { user, cookie } = await signup();
+    const { rows } = await pool.query("select u.password_hash, t.hash from users u join tokens t on t.user_id = u.id where u.id = $1", [user.id]);
+    expect(rows[0].password_hash).toMatch(/^scrypt\$32768\$8\$3\$/);
+    expect(cookie).not.toContain(rows[0].hash);
+  });
+
+  it("treats emails as the same regardless of case, even in a race", async () => {
+    const email = newEmail();
+    const results = await Promise.all([email, email.toUpperCase(), ` ${email} `].map((e) => signup(PROFILE, e)));
+    expect(results.map((r) => r.res.status).sort()).toEqual([201, 409, 409]);
+    expect((await send("POST", "/auth/login", { email: email.toUpperCase(), password: PASSWORD })).status).toBe(200);
+  });
+
+  it("gives the same answer for a wrong password and an unknown email", async () => {
+    const { email } = await signup();
+    const wrong = await send("POST", "/auth/login", { email, password: "nope nope" });
+    const unknown = await send("POST", "/auth/login", { email: newEmail(), password: "nope nope" });
+    expect([wrong.status, unknown.status]).toEqual([401, 401]);
+    expect(await wrong.json()).toEqual(await unknown.json());
+  });
+
+  it("ends the session at logout and after it expires", async () => {
+    const a = await signup();
+    await send("POST", "/auth/logout", undefined, a.cookie);
+    expect((await send("GET", "/profile", undefined, a.cookie)).status).toBe(401);
+    const b = await signup();
+    await pool.query("update tokens set expires_at = now() - interval '1 second' where user_id = $1", [b.user.id]);
+    expect((await send("GET", "/profile", undefined, b.cookie)).status).toBe(401);
+  });
+
+  it("stops parallel password guessing at the limit", async () => {
+    const { email } = await signup();
+    const statuses = await Promise.all(Array.from({ length: 14 }, async () => (await send("POST", "/auth/login", { email, password: "guess" })).status));
+    expect(statuses.filter((s) => s === 401)).toHaveLength(10);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(4);
+    expect((await send("POST", "/auth/login", { email, password: PASSWORD })).status).toBe(429);
+  });
+
+  it("forgets failures after the window and caps its memory", () => {
+    const limiter = new LoginLimiter(2, 1000, 2);
+    limiter.recordFailure("a", 0);
+    limiter.recordFailure("a", 0);
+    expect([limiter.isBlocked("a", 999), limiter.isBlocked("a", 1000)]).toEqual([true, false]);
+    limiter.recordFailure("b", 0);
+    limiter.recordFailure("c", 0);
+    expect(limiter.isBlocked("a", 0)).toBe(false);
+  });
+});
+
+describe.concurrent("profiles", () => {
+  it.each([
+    ["a missing diet", { ...PROFILE, diet: undefined }, "diet"],
+    ["missing allergens", { ...PROFILE, allergens: undefined }, "allergens"],
+    ["an allergy we cannot check", { ...PROFILE, allergens: ["sesame"] }, "sesame"],
+    ["an unknown city", { ...PROFILE, city: "Paris" }, "city"],
+    ["a negative budget", { ...PROFILE, budget: -5 }, "budget"],
+    ["an unexpected field", { ...PROFILE, id: "x" }, "id"],
+  ])("refuses %s and says why", async (_name, profile, hint) => {
+    const res = await send("POST", "/auth/signup", { email: newEmail(), password: PASSWORD, profile });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).message).toContain(hint);
+  });
+
+  it("changes only the fields sent", async () => {
+    const { cookie } = await signup();
+    const res = await send("PATCH", "/profile", { diet: "jain", budget: 400 }, cookie);
+    expect(((await res.json()) as any).user).toMatchObject({ diet: "jain", budget: 400, allergens: ["peanut"], city: "Pune" });
+  });
+
+  it("does not keep an old map position for a new address", async () => {
+    const { cookie } = await signup({ ...PROFILE, location: { lat: 18.52, lng: 73.85 } });
+    expect((await send("PATCH", "/profile", { city: "Mumbai" }, cookie)).status).toBe(400);
+    const res = await send("PATCH", "/profile", { city: "Mumbai", address: "5 Hill Road, Bandra" }, cookie);
+    expect(((await res.json()) as any).user).toMatchObject({ city: "Mumbai", location: null });
+  });
+});
+
+describe.concurrent("user separation", () => {
+  const mcpStatus = async (token: string) =>
+    (await app.request("http://localhost/mcp", { method: "POST", body: "{", headers: { Authorization: `Bearer ${token}` } })).status;
+  const mcpToken = async (cookie: string) => ((await (await send("POST", "/mcp-token", undefined, cookie)).json()) as any).token as string;
+
+  it("keeps two users' profiles apart", async () => {
+    const [a, b] = await Promise.all([signup(), signup({ ...PROFILE, diet: "nonveg", allergens: [] })]);
+    await send("PATCH", "/profile", { allergens: ["egg"] }, a.cookie);
+    expect(((await (await send("GET", "/profile", undefined, b.cookie)).json()) as any).user).toMatchObject({ id: b.user.id, diet: "nonveg", allergens: [] });
+  });
+
+  it("does not let an assistant's token act as a login, or a login as an assistant's token", async () => {
+    const { cookie } = await signup();
+    const token = await mcpToken(cookie);
+    expect(await mcpStatus(token)).toBe(400); // Accepted, then rejected only for the invalid JSON.
+    expect(await mcpStatus(cookie.split("=")[1]!)).toBe(401);
+    expect((await send("PATCH", "/profile", { allergens: [] }, `sb_session=${token}`)).status).toBe(401);
+    expect((await send("PATCH", "/profile", { allergens: [] }, undefined, { Authorization: `Bearer ${token}` })).status).toBe(401);
+  });
+
+  it("leaves exactly one working assistant token after simultaneous requests", async () => {
+    const { cookie } = await signup();
+    const tokens = await Promise.all(Array.from({ length: 5 }, () => mcpToken(cookie)));
+    expect((await Promise.all(tokens.map(mcpStatus))).filter((s) => s === 400)).toHaveLength(1);
+  });
+
+  it("refuses requests sent from another website", async () => {
+    const { cookie } = await signup();
+    const res = await send("POST", "/mcp-token", undefined, cookie, { "Content-Type": "text/plain", Origin: "https://evil.example" });
+    expect(res.status).toBe(403);
+  });
+});

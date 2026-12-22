@@ -1,12 +1,16 @@
 import { createMcpHandler, type AuthInfo, type McpServerFactory } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { csrf } from "hono/csrf";
+import { HTTPException } from "hono/http-exception";
 import { normalizeToolCall } from "./mcp/aliases.ts";
 
 export interface AppDeps {
   /** Resolves a bearer token to its user, or null when it is unknown or expired. */
   verifyToken: (token: string) => Promise<AuthInfo | null>;
   createMcpServer: McpServerFactory;
+  /** Account and commerce routes, served under /api. */
+  api?: Hono<any>;
   /** Throws when a dependency such as the database is unavailable. */
   checkHealth: () => Promise<void>;
 }
@@ -26,6 +30,19 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ status: "unavailable" }, 503);
     }
   });
+
+  app.onError((err, c) => {
+    // Raised on purpose by middleware, for example when a request comes from another website.
+    if (err instanceof HTTPException) return c.json({ error: "REFUSED", message: err.message || "Request refused." }, err.status);
+    console.error("unhandled error:", err);
+    return c.json({ error: "INTERNAL", message: "Something went wrong. Please try again." }, 500);
+  });
+
+  if (deps.api) {
+    // Cookies authenticate /api, so requests started by other websites are refused.
+    app.use("/api/*", csrf(), bodyLimit({ maxSize: 64 * 1024 }));
+    app.route("/api", deps.api);
+  }
 
   app.all("/mcp", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
     const token = /^Bearer +(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];

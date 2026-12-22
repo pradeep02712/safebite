@@ -1,5 +1,7 @@
 import { serve } from "@hono/node-server";
 import { McpServer } from "@modelcontextprotocol/server";
+import { accountRoutes } from "./accounts/routes.ts";
+import { resolveToken } from "./accounts/tokens.ts";
 import { createApp } from "./app.ts";
 import { createPool } from "./db/pool.ts";
 
@@ -8,8 +10,11 @@ if (!databaseUrl) throw new Error("DATABASE_URL is not set. Copy .env.example to
 
 const pool = createPool(databaseUrl);
 const app = createApp({
-  // User accounts arrive in Phase 1. Until then every token is refused.
-  verifyToken: async () => null,
+  verifyToken: async (token) => {
+    const found = await resolveToken(pool, token, "mcp");
+    return found && { token, clientId: found.userId, scopes: [], expiresAt: Math.floor(found.expiresAt.getTime() / 1000) };
+  },
+  api: accountRoutes(pool, { secureCookies: process.env.NODE_ENV === "production" }),
   createMcpServer: () => new McpServer({ name: "twiggy", version: "0.1.0" }),
   checkHealth: async () => {
     await pool.query("select 1");
