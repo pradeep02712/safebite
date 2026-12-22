@@ -13,7 +13,7 @@ from the web app, with diet, allergen and spending rules enforced in code.
 
 ## Run locally
 
-Requires Node 22+ and Docker.
+Requires Node 24 and Docker.
 
 ```sh
 npm install
@@ -28,24 +28,18 @@ Open http://localhost:8787 and choose **Try it now**, which needs no account. `G
 
 ## Deploy
 
-`railway.json` and the `Dockerfile` are ready for [Railway](https://railway.com):
+`vercel.json` is ready for [Vercel](https://vercel.com), with a [Neon](https://neon.com) Postgres database. Both have free plans.
 
-1. Create a project from this GitHub repository and add a PostgreSQL database to it.
-2. Set these variables on the app service:
-
-   | Variable | Value |
-   |---|---|
-   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-   | `GEMINI_API_KEY` | your key |
-   | `TRUST_PROXY` | `true` |
-
-3. Under Networking, generate a public domain.
+1. In Vercel, import this GitHub repository. The first build fails, because there is no database yet.
+2. Under **Storage**, create a Neon database in **Singapore** and connect it to the project. This sets `DATABASE_URL`.
+3. Under **Settings > Environment Variables**, add `GEMINI_API_KEY`.
+4. Redeploy, then open `/healthz` on the new address. It should answer `{"status":"ok"}`.
 
 A free Gemini key allows 500 requests a day to the main model, and one food request uses about 3 or 4. That is roughly 150
 food requests a day for the whole site. When it runs out, Genie says it is busy, and ordering through MCP still works.
 Turn on billing for the key to raise the limit.
 
-The container creates the tables and loads the dataset each time it starts. Railway sets `PORT`.
+Each build creates the tables and loads the dataset. The API runs in Singapore (`sin1` in `vercel.json`), next to the database.
 
 ## Connect an assistant over MCP
 

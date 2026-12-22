@@ -1,7 +1,7 @@
 # Architecture
 
-One Node process serves everything: the web app, the commerce API, the MCP server and Genie. Postgres holds all
-state. One idea runs through it: **the model proposes, code decides.**
+One Hono app serves the commerce API, the MCP server and Genie. Locally it is one Node process that also serves the web
+app. On Vercel it is one function (`api/index.ts`), and Vercel serves the web app. Postgres holds all state. One idea runs through it: **the model proposes, code decides.**
 
 ```mermaid
 flowchart LR
@@ -73,6 +73,9 @@ set of rules to test. The calls stay inside the process, which avoids a network 
 **Order status is computed from the clock.** Each stage lasts 30 seconds and status is worked out from `placed_at`. There
 is no background job, so a restart cannot lose or freeze an order. Live tracking pushes changes over server-sent events.
 
+**Nothing is remembered in the process.** Vercel may run several copies of the app at once, so rate limits and the
+one-message-at-a-time rule are rows in Postgres, counted in one statement that parallel requests cannot slip past.
+
 **One cart, one restaurant, no fees.** The dataset has no fee data, so the total is exactly the sum of the dishes.
 
 ## Limits
@@ -82,7 +85,7 @@ is no background job, so a restart cannot lose or freeze an order. Live tracking
 - Allergen safety is only as good as the dataset. There is no information on cross-contamination.
 - Anyone with a group link can join until the order is placed. The host sees who joined and can remove them.
 - The host sees friends' allergies, and the join page says so. Friends see how many dishes are hidden, but not whose allergy hid them.
-- Rate limits and the one-message-at-a-time rule are kept in memory, so this runs as a single instance.
+- Vercel ends a request after 5 minutes. Order tracking reconnects by itself, and Genie stops long before that.
 - Delivery time is preparation plus straight-line travel at 25 km/h, measured from the city centre when no map position is
   saved. The web app asks for an address but does not look up its position.
 - The chat remembers 30 turns and sends the last 10 to the model.
