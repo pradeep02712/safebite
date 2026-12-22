@@ -1,8 +1,7 @@
 import { z } from "zod";
+import { CITIES } from "./cities.ts";
 import { ALLERGENS, parseAllergens } from "../safety/allergens.ts";
 import { DIETS } from "../safety/policy.ts";
-
-export const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"] as const;
 
 const allergens = z
   .array(z.string().max(40))

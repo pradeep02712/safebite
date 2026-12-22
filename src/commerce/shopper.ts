@@ -12,6 +12,8 @@ export interface Shopper {
   /** Profile allergens plus any mentioned for the current cart. */
   allergens: string[];
   city: string;
+  /** True while looking at a city other than the user's own. */
+  browsing?: boolean;
   address: string | null;
   /** Where food is delivered: the saved position, or the city centre when there is none. */
   destination: Point;
@@ -32,4 +34,11 @@ export async function loadShopper(db: Db, userId: string): Promise<Shopper> {
   if (!row) throw new CommerceError("NOT_FOUND", "Account not found.");
   const { lat, lng, ...rest } = row;
   return { ...rest, allergens: [...new Set<string>(rest.allergens)], destination: { lat, lng } };
+}
+
+/** The same person looking at another city. Distances are then measured from that city's centre. */
+export async function inCity(db: Db, shopper: Shopper, city: string): Promise<Shopper> {
+  if (city === shopper.city) return shopper;
+  const { rows } = await db.query<Point>("select avg(lat) lat, avg(lng) lng from restaurants where city = $1", [city]);
+  return { ...shopper, city, address: null, destination: rows[0]!, browsing: true };
 }

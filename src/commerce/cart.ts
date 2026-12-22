@@ -96,6 +96,8 @@ export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
 export interface CartChange {
   dish_id: string;
   quantity: number;
+  /** Optional cross-check: refused when this restaurant does not sell the dish. */
+  restaurant_id?: string;
   /** "add" puts more in the cart. "set" makes the quantity exact, and 0 removes the dish. */
   mode?: "add" | "set";
   /** Empties the cart first when it holds food from another restaurant. */
@@ -114,6 +116,10 @@ export function changeCart(pool: pg.Pool, userId: string, change: CartChange): P
     );
     const dish = rows[0];
     if (!dish) throw new CommerceError("NOT_FOUND", `There is no dish ${change.dish_id}. Use a dish_id from search_restaurants or get_menu.`);
+
+    if (change.restaurant_id !== undefined && change.restaurant_id !== dish.restaurant_id) {
+      throw new CommerceError("NOT_FOUND", `${change.dish_id} is not sold by ${change.restaurant_id}. It is on the menu of ${dish.restaurant} (${dish.restaurant_id}).`);
+    }
 
     const set = change.mode === "set";
     if (set && change.quantity === 0) {

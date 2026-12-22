@@ -44,6 +44,7 @@ export type NoMatchReason = "NOT_SOLD_IN_CITY" | "CLOSED" | "BLOCKED_BY_DIET_OR_
 
 export interface SearchResult {
   city: string;
+  delivers_to_you: boolean;
   restaurants: RestaurantResult[];
   /** Present only when nothing matched: why, and what could be offered instead. */
   no_match?: {
@@ -117,7 +118,7 @@ export async function searchRestaurants(db: Db, shopper: Shopper, filters: Searc
   const matches = safe.filter(passesFilters).sort(byRating);
 
   if (matches.length > 0) {
-    return { city: shopper.city, restaurants: groupByRestaurant(matches, shopper).slice(0, filters.limit ?? 5) };
+    return { city: shopper.city, delivers_to_you: !shopper.browsing, restaurants: groupByRestaurant(matches, shopper).slice(0, filters.limit ?? 5) };
   }
 
   const elsewhere = all.filter((d) => d.is_open && isSafe(d) && passesFilters(d)).sort(byRating);
@@ -150,6 +151,7 @@ export async function searchRestaurants(db: Db, shopper: Shopper, filters: Searc
   const alternatives = options.filter((d) => !seen.has(baseName(d.name)) && seen.add(baseName(d.name))).slice(0, 5);
   return {
     city: shopper.city,
+    delivers_to_you: !shopper.browsing,
     restaurants: [],
     no_match: {
       reason,
