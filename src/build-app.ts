@@ -32,7 +32,7 @@ export function buildApp(pool: pg.Pool, options: AppOptions = {}): Hono {
       return found && { token, clientId: found.userId, scopes: [], expiresAt: Math.floor(found.expiresAt.getTime() / 1000) };
     },
     api: new Hono()
-      .route("/", accountRoutes(pool, { secureCookies: options.secureCookies ?? false }))
+      .route("/", accountRoutes(pool, { secureCookies: options.secureCookies ?? false, trustProxy: options.trustProxy ?? false }))
       .route("/", commerceRoutes(pool, options))
       .route("/", groupRoutes(pool))
       .route("/", genieRoutes({ pool, ...options }))

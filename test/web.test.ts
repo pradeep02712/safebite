@@ -6,6 +6,8 @@ import { afterAll, expect, it } from "vitest";
 import { buildApp } from "../src/build-app.ts";
 import { ALLERGENS } from "../src/safety/allergens.ts";
 import { baseName, dishImage, MENU } from "../web/src/menu.ts";
+import { askToConfirm, placed } from "../src/genie/wording.ts";
+import { languageOf, speakable } from "../web/src/speakable.ts";
 import { createTestPool } from "./test-db.ts";
 
 const pool = await createTestPool("web");
@@ -47,4 +49,22 @@ it("knows the true ingredients of every dish it shows before login, and has a pi
   expect(new Set(rows.map(facts))).toEqual(new Set(MENU.map(facts)));
   expect(MENU.filter((d) => !existsSync(join("web/public", dishImage(d.name))))).toEqual([]);
   expect(["plate", "street", "rider", ...ALLERGENS].filter((name) => !existsSync(`web/public/art/${name}.webp`))).toEqual([]);
+});
+
+it("reads replies aloud with every price and the question, but not codes or symbols", () => {
+  const preview = { cart: { items: [{ quantity: 2, name: "Masala Dosa", line_total: 1686 }], restaurant: { name: "Chaat Hub 1" }, total: 1686, eta_minutes: 31 }, address: "12 FC Road" } as any;
+  expect(speakable(askToConfirm(preview, false))).toEqual([
+    "Here is your order: 2 Masala Dosa (1686 rupees) from Chaat Hub 1.", "Total 1686 rupees, arriving in about 31 minutes at 12 FC Road.", "Shall I place it?",
+  ]);
+  const order = { restaurant: { name: "Chaat Hub 1" }, total: 343, order_id: "ORD-7f3a_9", eta_minutes: 31 } as any;
+  for (const hinglish of [true, false]) {
+    const said = speakable(placed(order, hinglish)).join(" ");
+    expect(said).toContain("343 rupees");
+    expect(said).toMatch(/31 minute/);
+    expect(said).not.toMatch(/7f3a|[Oo]rder number/);
+  }
+  expect(speakable("**Two** options:\n- Idli (D0012), ₹1,250\n- Dosa")).toEqual(["Two options:", "Idli, 1250 rupees", "Dosa"]);
+  expect(speakable("आपका कुल ₹300 है। ठीक है?")).toEqual(["आपका कुल 300 रुपये है।", "ठीक है?"]);
+  expect([languageOf("ठीक है?"), languageOf("Order kar doon?")]).toEqual(["hi-IN", "en-IN"]);
+  expect(speakable("")).toEqual([]);
 });

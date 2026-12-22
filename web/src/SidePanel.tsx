@@ -228,11 +228,13 @@ function ConnectCard() {
   return (
     <details className="card">
       <summary>Use another assistant</summary>
-      <p className="small">Claude or any other MCP app can order for you, under the same food rules.</p>
+      <p className="small">Claude Code, Cursor or another MCP app can order for you, under the same food rules.</p>
       {token ? (
         <>
           <label>Address<input readOnly value={`${location.origin}/mcp`} onFocus={(e) => e.target.select()} /></label>
           <label>Your token<input readOnly value={token} onFocus={(e) => e.target.select()} /></label>
+          <label>Command for Claude Code<input readOnly value={`claude mcp add --transport http safebite ${location.origin}/mcp --header "Authorization: Bearer ${token}"`} onFocus={(e) => e.target.select()} /></label>
+          <p className="small"><a href="https://github.com/pradeep02712/safebite/blob/main/docs/CONNECT.md" target="_blank" rel="noreferrer">Steps for Cursor and other assistants</a></p>
           <p className="small">Keep this secret. It is shown only once, and it can order food as you.</p>
         </>
       ) : (

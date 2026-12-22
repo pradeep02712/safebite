@@ -6,6 +6,7 @@ import { describeRules, markFor } from "./ProfileFields.tsx";
 import { Shelf, Start } from "./Shelf.tsx";
 import { ConfirmButton, Problem } from "./ui.tsx";
 import { ORDER_OPENING } from "../../src/genie/wording.ts";
+import { useSpeech } from "./speech.ts";
 import { useVoice } from "./voice.ts";
 
 interface Message {
@@ -54,6 +55,7 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
   const end = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const voice = useVoice(setText);
+  const speech = useSpeech();
 
   useEffect(() => {
     // Braces matter: newer browsers return a promise here, which React would take for a cleanup function.
@@ -63,6 +65,8 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
   const send = async (message: string, { confirmation_id, retry = false }: { confirmation_id?: string; retry?: boolean } = {}) => {
     if (busy || message.trim() === "") return;
     voice.stop();
+    speech.stop();
+    let spoken = "";
     setBusy(true);
     setText("");
     setProblem("");
@@ -72,6 +76,8 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
     const updateReply = (change: (r: Reply) => Reply) => update((m) => ({ ...m, reply: change(m.reply) }));
     try {
       await chat({ message, ...(confirmation_id && { confirmation_id }) }, (event) => {
+        if (event.type === "text") spoken += event.delta;
+        if (event.type === "error") spoken = event.message;
         if (event.type === "text") updateReply((r) => ({ ...r, text: r.text + event.delta }));
         else if (event.type === "tool_start") update((m) => ({ ...m, running: event.name }));
         else if (event.type === "tool_end") update(({ running: _, ...m }) => ({ ...m, reply: { ...m.reply, tools: [...m.reply.tools, event.tool] } }));
@@ -84,9 +90,11 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
         else if (event.ms >= 100) update((m) => ({ ...m, stats: { seconds: (event.ms / 1000).toFixed(1), cost: event.usage.cost_usd } }));
       });
     } catch (err) {
+      spoken = (err as Error).message;
       update(({ running: _, ...m }) => ({ ...m, error: (err as Error).message }));
     } finally {
       setBusy(false);
+      speech.say(spoken);
       void onChange();
       input.current?.focus();
     }
@@ -99,6 +107,7 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
   const review = () => void send("Order my cart");
 
   const startOver = async () => {
+    speech.stop();
     try {
       // Also empties the cart and forgets allergies mentioned only in this chat.
       await api("DELETE", "/chat");
@@ -149,7 +158,7 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
         <div className="field">
         <input ref={input} aria-label="Message to Genie" placeholder={voice.listening ? "Listening…" : "Tell Genie what you want"} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
         {voice.supported && (
-          <button type="button" className="mic" aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Speak"} title="Speak in English or Hindi" onClick={voice.toggle}>
+          <button type="button" className="mic" aria-pressed={voice.listening} aria-label={voice.listening ? "Stop listening" : "Speak"} title="Speak in English or Hindi" onClick={() => { speech.stop(); voice.toggle(); }}>
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
           </button>
         )}
@@ -157,6 +166,7 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
         </div>
         <div className="under">
           <p className="rules small"><Mark type={markFor(user.diet)} silent /> Your rules: {describeRules(user)}</p>
+          {speech.supported && <button type="button" className="link" onClick={speech.toggle}>Read aloud: {speech.on ? "on" : "off"}</button>}
           {messages.length > 0 && !busy && <ConfirmButton className="link" label="New chat" question="Start again? This clears the chat and your cart." yes="Yes, clear it" onConfirm={() => void startOver()} />}
         </div>
       </form>

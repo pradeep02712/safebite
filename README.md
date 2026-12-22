@@ -3,7 +3,7 @@
 Genie, the AI ordering assistant for Twiggy. Order food in plain language from any MCP-capable assistant or
 from the web app, with diet, allergen and spending rules enforced in code.
 
-- **Chat to order** in English, Hindi or Hinglish, by typing or by voice, with live order tracking.
+- **Chat to order** in English, Hindi or Hinglish, by typing or by voice, with replies read aloud if you like and live order tracking.
 - **Order with friends:** share a link, and everyone adds food under their own rules. No dish with anyone's allergens gets in.
 - **Safe by construction:** diet, allergens, spending limits and consent are enforced in code. See
   [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -42,6 +42,8 @@ Turn on billing for the key to raise the limit.
 Each build creates the tables and loads the dataset. The API runs in Singapore (`sin1` in `vercel.json`), next to the database.
 
 ## Connect an assistant over MCP
+
+**[Step-by-step setup for Claude Code, Cursor and others](docs/CONNECT.md)**, with things to try.
 
 The endpoint is `/mcp` (Streamable HTTP). Each user has their own bearer token.
 
@@ -172,6 +174,8 @@ Requests and responses are JSON. Signing up or logging in sets an `HttpOnly` ses
 | `GET /api/profile`, `PATCH /api/profile` | Read or change diet, allergens, city, address, location, budget |
 | `POST /api/mcp-token` | Get the bearer token for `/mcp`. Replaces any earlier one |
 
+Logins are limited to 10 per account and 100 per address in 15 minutes, and sign-ups to 30 per address an hour.
+
 An assistant's token cannot change the profile, so an assistant cannot remove a user's allergens.
 
 ## Commerce API
@@ -224,4 +228,5 @@ npm run draw          # renders the pictures again: about an hour, needs Chrome
 npm test
 ```
 
-`npm test` needs the local database running.
+`npm test` needs the local database running. GitHub runs the type checks, tests and build on every push to `main` and every pull
+request ([checks.yml](.github/workflows/checks.yml)).

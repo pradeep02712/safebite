@@ -3,6 +3,8 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { accountRoutes } from "../src/accounts/routes.ts";
 import { resolveToken } from "../src/accounts/tokens.ts";
+import { AttemptLimiter } from "../src/attempt-limiter.ts";
+import { networkOf } from "../src/client-ip.ts";
 import { createApp } from "../src/app.ts";
 import { createTestPool } from "./test-db.ts";
 
@@ -16,7 +18,8 @@ const app = createApp({
   },
   createMcpServer: () => new McpServer({ name: "t", version: "0" }),
   checkHealth: async () => {},
-  api: accountRoutes(pool, { secureCookies: true }),
+  // These tests all come from one address, so its limits are tested separately below.
+  api: accountRoutes(pool, { secureCookies: true, perAddress: { logins: new AttemptLimiter(pool, "many-logins", 1000, 60), signups: new AttemptLimiter(pool, "many-signups", 1000, 60) } }),
 });
 
 // Password hashing is slow by design, so these tests run side by side.
@@ -85,6 +88,55 @@ describe.concurrent("sign up and log in", () => {
     expect(statuses.filter((s) => s === 401)).toHaveLength(10);
     expect(statuses.filter((s) => s === 429)).toHaveLength(4);
     expect((await send("POST", "/auth/login", { email, password: PASSWORD })).status).toBe(429);
+  });
+});
+
+describe.concurrent("limits by address", () => {
+  const limited = (name: string, logins: number, signups: number) => {
+    const routes = accountRoutes(pool, {
+      secureCookies: true, trustProxy: true,
+      perAddress: { logins: new AttemptLimiter(pool, `${name}-login`, logins, 60), signups: new AttemptLimiter(pool, `${name}-signup`, signups, 60) },
+    });
+    return async (path: string, from: string, body: object) =>
+      (await routes.request(path, { method: "POST", headers: { "X-Forwarded-For": from }, body: JSON.stringify(body) })).status;
+  };
+
+  it("stops one address trying a password on many accounts, without locking those accounts", async () => {
+    const { email } = await signup();
+    const post = limited("spray", 3, 100);
+    const guess = (from: string, to = newEmail()) => post("/auth/login", from, { email: to, password: "guess" });
+    // The caller controls every entry but the last, so inventing one must not help.
+    expect([await guess("1.1.1.1, 9.9.9.9"), await guess("2.2.2.2, 9.9.9.9"), await guess("9.9.9.9")]).toEqual([401, 401, 401]);
+    for (let i = 0; i < 12; i++) expect(await guess("9.9.9.9", email)).toBe(429);
+    expect(await post("/auth/login", "8.8.8.8", { email, password: PASSWORD })).toBe(200);
+  });
+
+  it("does not start again after a successful login, or an attacker could use their own account", async () => {
+    const { email } = await signup();
+    const post = limited("own", 2, 100);
+    expect(await post("/auth/login", "9.9.9.8", { email, password: PASSWORD })).toBe(200);
+    expect(await post("/auth/login", "9.9.9.8", { email: newEmail(), password: "guess" })).toBe(401);
+    expect(await post("/auth/login", "9.9.9.8", { email: newEmail(), password: "guess" })).toBe(429);
+  });
+
+  it("limits sign-ups, but does not count forms filled in wrongly", async () => {
+    const post = limited("signup", 100, 2);
+    const join = (from: string, password = PASSWORD) => post("/auth/signup", from, { email: newEmail(), password, profile: PROFILE });
+    expect(await join("9.9.9.7", "short")).toBe(400);
+    expect([await join("9.9.9.7"), await join("9.9.9.7"), await join("9.9.9.7")]).toEqual([201, 201, 429]);
+    expect(await join("8.8.8.7")).toBe(201);
+  });
+
+  it.each([
+    ["203.0.113.9", "203.0.113.9"],
+    ["::ffff:203.0.113.9", "203.0.113.9"],
+    ["2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64"],
+    ["2001:0DB8:0001:0002:bbbb:0:0:9", "2001:db8:1:2::/64"],
+    ["2001:db8::1", "2001:db8:0:0::/64"],
+    ["::1", "0:0:0:0::/64"],
+    ["unknown", "unknown"],
+  ])("counts %s as %s, because one IPv6 user has a whole /64", (address, network) => {
+    expect(networkOf(address)).toBe(network);
   });
 });
 

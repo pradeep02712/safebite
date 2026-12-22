@@ -1,9 +1,10 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
 import type pg from "pg";
 import { z } from "zod";
 import { fail, readBody } from "../http.ts";
 import { AttemptLimiter } from "../attempt-limiter.ts";
+import { clientIp } from "../client-ip.ts";
 import { newProfileSchema, profileUpdateSchema } from "./profile.ts";
 import { requireSession, SESSION_COOKIE, startSession, type UserEnv } from "./session.ts";
 import { replaceMcpToken, revokeToken } from "./tokens.ts";
@@ -13,15 +14,31 @@ const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const signupSchema = z.strictObject({ email, password: z.string().min(8).max(128), profile: newProfileSchema });
 const loginSchema = z.strictObject({ email, password: z.string().min(1).max(128) });
 
-export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; limiter?: AttemptLimiter }): Hono<UserEnv> {
+export interface AccountOptions {
+  secureCookies: boolean;
+  /** See AppOptions. */
+  trustProxy?: boolean;
+  limiter?: AttemptLimiter;
+  perAddress?: { logins: AttemptLimiter; signups: AttemptLimiter };
+}
+
+export function accountRoutes(db: pg.Pool, options: AccountOptions): Hono<UserEnv> {
   const app = new Hono<UserEnv>();
   const limiter = options.limiter ?? new AttemptLimiter(db, "login", 10, 15 * 60);
+  // Generous, because a whole college or office can share one address.
+  const perAddress = options.perAddress ?? {
+    logins: new AttemptLimiter(db, "login-address", 100, 15 * 60),
+    signups: new AttemptLimiter(db, "signup-address", 30, 60 * 60),
+  };
+  const addressOf = (c: Context) => clientIp(c, options.trustProxy ?? false);
 
   const session = requireSession(db);
 
   app.post("/auth/signup", async (c) => {
     const body = await readBody(c, signupSchema);
     if ("response" in body) return body.response;
+    // Before the password is hashed, which is slow on purpose.
+    if (!(await perAddress.signups.take(addressOf(c)))) return fail(c, 429, "TOO_MANY_ATTEMPTS", "Too many new accounts from your network. Try again in an hour.");
     try {
       const user = await createUser(db, body.data.email, body.data.password, body.data.profile);
       await startSession(c, db, user.id, options.secureCookies);
@@ -36,6 +53,9 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
     const body = await readBody(c, loginSchema);
     if ("response" in body) return body.response;
     const { email, password } = body.data;
+    // First, so an address over its limit cannot also lock other people's accounts. Never reset by a
+    // successful login, or an attacker could clear it with an account of their own.
+    if (!(await perAddress.logins.take(addressOf(c)))) return fail(c, 429, "TOO_MANY_ATTEMPTS", "Too many logins from your network. Try again in 15 minutes.");
     // Counted before the slow password check, so parallel guesses cannot slip past the limit.
     if (!(await limiter.take(email))) return fail(c, 429, "TOO_MANY_ATTEMPTS", "Too many failed logins. Try again in 15 minutes.");
     const user = await authenticate(db, email, password);

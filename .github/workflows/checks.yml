@@ -1,0 +1,44 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push makes the older run pointless.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      # The same database, port and login as docker-compose.yml, so the tests need no settings.
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: safebite
+          POSTGRES_PASSWORD: safebite_local
+          POSTGRES_DB: safebite
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U safebite"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
