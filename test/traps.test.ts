@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { AttemptLimiter } from "../src/attempt-limiter.ts";
 import { buildApp } from "../src/build-app.ts";
-import { evalRoutes } from "../src/eval-token.ts";
+import { trialRoutes } from "../src/trial-users.ts";
 import { connect, listen } from "./mcp-client.ts";
 import { createTestPool } from "./test-db.ts";
 
@@ -46,7 +46,7 @@ describe("evaluation token", () => {
   });
 
   it("limits how fast users can be created, and deletes old ones", async () => {
-    const app = evalRoutes(pool, { trustProxy: true, limiter: new AttemptLimiter(2, 60_000) });
+    const app = trialRoutes(pool, { trustProxy: true, secureCookies: false, limiter: new AttemptLimiter(2, 60_000) });
     const post = (forwarded: string) =>
       app.request("/eval/token", { method: "POST", headers: { "X-Forwarded-For": forwarded }, body: JSON.stringify({ diet: "veg", city: "Pune" }) });
     await pool.query("insert into users (diet, city, created_at) values ('jain', 'Pune', now() - interval '3 days')");

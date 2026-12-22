@@ -5,9 +5,9 @@ import { accountRoutes } from "./accounts/routes.ts";
 import { resolveToken } from "./accounts/tokens.ts";
 import { createApp } from "./app.ts";
 import { commerceRoutes } from "./commerce/routes.ts";
-import { evalRoutes } from "./eval-token.ts";
 import { genieRoutes } from "./genie/routes.ts";
 import { twiggyServer } from "./mcp/server.ts";
+import { trialRoutes } from "./trial-users.ts";
 
 export interface AppOptions {
   secureCookies?: boolean;
@@ -18,6 +18,8 @@ export interface AppOptions {
   model?: LanguageModel;
   modelName?: string;
   dailyTurns?: number;
+  /** Folder with the built web app. */
+  webRoot?: string;
 }
 
 /** Wires the whole service to one database. Used by the real server and by the end-to-end tests. */
@@ -31,7 +33,8 @@ export function buildApp(pool: pg.Pool, options: AppOptions = {}): Hono {
       .route("/", accountRoutes(pool, { secureCookies: options.secureCookies ?? false }))
       .route("/", commerceRoutes(pool, options))
       .route("/", genieRoutes({ pool, ...options }))
-      .route("/", evalRoutes(pool, { trustProxy: options.trustProxy ?? false })),
+      .route("/", trialRoutes(pool, { trustProxy: options.trustProxy ?? false, secureCookies: options.secureCookies ?? false })),
+    ...(options.webRoot && { webRoot: options.webRoot }),
     createMcpServer: twiggyServer(pool, options),
     checkHealth: async () => {
       await pool.query("select 1");

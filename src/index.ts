@@ -14,6 +14,7 @@ if (!apiKey) console.warn("GEMINI_API_KEY is not set, so Genie chat is off.");
 const app = buildApp(pool, {
   ...(apiKey && { model: createGoogleGenerativeAI({ apiKey })(modelName) }),
   modelName,
+  webRoot: "dist/web",
   dailyTurns: Number(process.env.GENIE_DAILY_TURNS || 2000),
   secureCookies: process.env.NODE_ENV === "production",
   trustProxy: process.env.TRUST_PROXY === "true",

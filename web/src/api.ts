@@ -1,0 +1,67 @@
+import type { User } from "../../src/accounts/users.ts";
+import type { Cart } from "../../src/commerce/cart.ts";
+import type { Order, Preview } from "../../src/commerce/orders.ts";
+import type { GenieEvent, Usage } from "../../src/genie/agent.ts";
+import type { Reply, ToolTrace } from "../../src/genie/chat-store.ts";
+
+export type { Cart, Order, Preview, Reply, ToolTrace, User };
+
+export type StreamEvent =
+  | GenieEvent
+  | { type: "done"; usage: Usage; cost_usd: number | null; ms: number }
+  | { type: "error"; error: string; message: string };
+
+export interface SavedChat {
+  online: boolean;
+  turns: { user: string; reply: Reply }[];
+  pending: { confirmation_id: string; second_ask: boolean } | null;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { method, ...(body !== undefined && { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }) });
+  } catch {
+    throw new ApiError("OFFLINE", "Cannot reach SafeBite. Check your connection and try again.");
+  }
+  if (res.ok) return res;
+  const problem = await res.json().catch(() => ({}));
+  throw new ApiError(problem.error ?? "UNKNOWN", problem.message ?? "Something went wrong. Please try again.");
+}
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body);
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+/** Sends a chat message and reports each event as it arrives. */
+export async function chat(body: { message: string; confirmation_id?: string }, onEvent: (event: StreamEvent) => void): Promise<void> {
+  const res = await send("POST", "/chat", body);
+  const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let finished = false;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += value;
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop()!;
+    for (const block of blocks) {
+      const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trimStart()).join("\n");
+      if (data === "") continue;
+      const event = JSON.parse(data) as StreamEvent;
+      if (event.type === "done" || event.type === "error") finished = true;
+      onEvent(event);
+    }
+  }
+  if (!finished) throw new ApiError("OFFLINE", "The connection dropped. Reload to see where things stand.");
+}

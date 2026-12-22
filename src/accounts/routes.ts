@@ -1,12 +1,12 @@
-import { Hono, type Context } from "hono";
-import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { Hono } from "hono";
+import { deleteCookie, getCookie } from "hono/cookie";
 import type pg from "pg";
 import { z } from "zod";
 import { fail, readBody } from "../http.ts";
 import { AttemptLimiter } from "../attempt-limiter.ts";
 import { newProfileSchema, profileUpdateSchema } from "./profile.ts";
-import { requireSession, SESSION_COOKIE, type UserEnv } from "./session.ts";
-import { issueToken, replaceMcpToken, revokeToken } from "./tokens.ts";
+import { requireSession, SESSION_COOKIE, startSession, type UserEnv } from "./session.ts";
+import { replaceMcpToken, revokeToken } from "./tokens.ts";
 import { authenticate, createUser, EmailTakenError, getUser, updateProfile } from "./users.ts";
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
@@ -17,11 +17,6 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
   const app = new Hono<UserEnv>();
   const limiter = options.limiter ?? new AttemptLimiter();
 
-  const startSession = async (c: Context, userId: string) => {
-    const { token, expiresAt } = await issueToken(db, userId, "session");
-    setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure: options.secureCookies, sameSite: "Lax", path: "/", expires: expiresAt });
-  };
-
   const session = requireSession(db);
 
   app.post("/auth/signup", async (c) => {
@@ -29,7 +24,7 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
     if ("response" in body) return body.response;
     try {
       const user = await createUser(db, body.data.email, body.data.password, body.data.profile);
-      await startSession(c, user.id);
+      await startSession(c, db, user.id, options.secureCookies);
       return c.json({ user }, 201);
     } catch (err) {
       if (err instanceof EmailTakenError) return fail(c, 409, "EMAIL_TAKEN", "An account with this email already exists.");
@@ -47,7 +42,7 @@ export function accountRoutes(db: pg.Pool, options: { secureCookies: boolean; li
     const user = await authenticate(db, email, password);
     if (!user) return fail(c, 401, "WRONG_CREDENTIALS", "Email or password is incorrect.");
     limiter.reset(email);
-    await startSession(c, user.id);
+    await startSession(c, db, user.id, options.secureCookies);
     return c.json({ user });
   });
 

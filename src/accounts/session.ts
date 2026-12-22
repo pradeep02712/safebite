@@ -1,15 +1,20 @@
 import type { Context } from "hono";
-import { getCookie } from "hono/cookie";
+import { getCookie, setCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import type pg from "pg";
 import { fail } from "../http.ts";
-import { resolveToken } from "./tokens.ts";
+import { issueToken, resolveToken } from "./tokens.ts";
 
 export const SESSION_COOKIE = "sb_session";
 
 export type UserEnv = { Variables: { userId: string } };
 
 export const bearerToken = (c: Context): string | undefined => /^Bearer +(\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
+
+export async function startSession(c: Context, db: pg.Pool, userId: string, secure: boolean): Promise<void> {
+  const { token, expiresAt } = await issueToken(db, userId, "session");
+  setCookie(c, SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "Lax", path: "/", expires: expiresAt });
+}
 
 /** Only a person logged in on the website. Used for anything that changes the account. */
 export const requireSession = (db: pg.Pool) =>

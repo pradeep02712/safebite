@@ -1,7 +1,9 @@
+import { serveStatic } from "@hono/node-server/serve-static";
 import { createMcpHandler, type AuthInfo, type McpServerFactory } from "@modelcontextprotocol/server";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
+import { secureHeaders } from "hono/secure-headers";
 import { bearerToken } from "./accounts/session.ts";
 import { normalizeToolCall } from "./mcp/aliases.ts";
 
@@ -11,6 +13,8 @@ export interface AppDeps {
   createMcpServer: McpServerFactory;
   /** Account and commerce routes, served under /api. */
   api?: Hono<any>;
+  /** Folder with the built web app. Without it only the API is served. */
+  webRoot?: string;
   /** Throws when a dependency such as the database is unavailable. */
   checkHealth: () => Promise<void>;
 }
@@ -35,6 +39,13 @@ export function createApp(deps: AppDeps): Hono {
   const mcp = createMcpHandler(deps.createMcpServer, {
     onerror: (err) => console.error("mcp error:", err.message),
   });
+
+  app.use(
+    secureHeaders({
+      // Scripts, styles and requests only from this site. The page also must not be framed.
+      contentSecurityPolicy: { defaultSrc: ["'self'"], imgSrc: ["'self'", "data:"], objectSrc: ["'none'"], baseUri: ["'none'"], frameAncestors: ["'none'"] },
+    }),
+  );
 
   app.get("/healthz", async (c) => {
     try {
@@ -77,6 +88,8 @@ export function createApp(deps: AppDeps): Hono {
     }
     return mcp.fetch(c.req.raw, { authInfo, parsedBody: normalizeToolCall(body) });
   });
+
+  if (deps.webRoot) app.get("*", serveStatic({ root: deps.webRoot }));
 
   return app;
 }

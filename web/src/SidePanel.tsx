@@ -1,0 +1,173 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { api, type Cart, type Order, type User } from "./api.ts";
+import { fromUser, label, ProfileFields, toProfile } from "./ProfileFields.tsx";
+
+const STAGES = { PLACED: "Placed", ACCEPTED: "Accepted", PREPARING: "Preparing", OUT_FOR_DELIVERY: "On the way", DELIVERED: "Delivered" } as const;
+
+interface Props {
+  user: User;
+  onUser: (user: User) => void;
+  cart: Cart | undefined;
+  order: Order | null;
+  onChange: () => void;
+}
+
+export function SidePanel({ user, onUser, cart, order, onChange }: Props) {
+  return (
+    <aside>
+      {order && <Tracker key={order.order_id} initial={order} onChange={onChange} />}
+      <CartCard cart={cart} onChange={onChange} />
+      <ProfileCard user={user} onUser={onUser} onChange={onChange} />
+      <ConnectCard />
+    </aside>
+  );
+}
+
+function Tracker({ initial, onChange }: { initial: Order; onChange: () => void }) {
+  const [order, setOrder] = useState(initial);
+  const [error, setError] = useState("");
+
+  // The chat may have cancelled the order.
+  useEffect(() => setOrder(initial), [initial]);
+  useEffect(() => {
+    if (initial.status === "DELIVERED" || initial.status === "CANCELLED") return;
+    const events = new EventSource(`/api/orders/${initial.order_id}/events`);
+    events.addEventListener("order", (e) => {
+      const next = JSON.parse(e.data) as Order;
+      setOrder(next);
+      // Otherwise the browser would reconnect after the server finishes.
+      if (next.status === "DELIVERED" || next.status === "CANCELLED") events.close();
+    });
+    return () => events.close();
+  }, [initial.order_id, initial.status]);
+
+  const cancel = () => {
+    setError("");
+    api<Order>("POST", `/orders/${order.order_id}/cancel`).then((o) => { setOrder(o); onChange(); }, (err: Error) => setError(err.message));
+  };
+  const stages = Object.entries(STAGES);
+  const reached = stages.findIndex(([s]) => s === order.status);
+
+  return (
+    <section className="card">
+      <h2>{order.restaurant.name}</h2>
+      <p className="small">₹{order.total} · {order.order_id}</p>
+      {order.status === "CANCELLED" ? (
+        <p className="refused">Cancelled</p>
+      ) : (
+        <ol className="stages" aria-live="polite">
+          {stages.map(([status, name], i) => <li key={status} className={i <= reached ? "reached" : ""} aria-current={i === reached ? "step" : undefined}>{name}</li>)}
+        </ol>
+      )}
+      {order.can_cancel && <button className="quiet" onClick={cancel}>Cancel order</button>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function CartCard({ cart, onChange }: { cart: Cart | undefined; onChange: () => void }) {
+  const [error, setError] = useState("");
+  const set = (dish_id: string, quantity: number) => {
+    setError("");
+    api("POST", "/cart/items", { dish_id, quantity, mode: "set" }).then(onChange, (err: Error) => setError(err.message));
+  };
+  return (
+    <section className="card">
+      <h2>Cart</h2>
+      {!cart || cart.items.length === 0 ? (
+        <p className="small">Empty. Dishes Genie picks appear here.</p>
+      ) : (
+        <>
+          <p className="small">{cart.restaurant!.name}</p>
+          <ul className="cart">
+            {cart.items.map((i) => (
+              <li key={i.dish_id}>
+                <span>{i.name}</span>
+                <span className="stepper">
+                  <button aria-label={`One less ${i.name}`} onClick={() => set(i.dish_id, i.quantity - 1)}>−</button>
+                  {i.quantity}
+                  <button aria-label={`One more ${i.name}`} onClick={() => set(i.dish_id, i.quantity + 1)}>+</button>
+                </span>
+                <span>₹{i.line_total}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
+          {cart.issues.map((i) => <p key={i.message} className="error">{i.message}</p>)}
+          <p className="small">Ask Genie to “order my cart” when you are ready.</p>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: User) => void; onChange: () => void }) {
+  const [form, setForm] = useState(fromUser(user));
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const { address, city, ...rest } = toProfile(form);
+      const where = address !== (user.address ?? "") || city !== user.city ? { city, address } : {};
+      onUser((await api<{ user: User }>("PATCH", "/profile", { ...rest, ...where })).user);
+      setEditing(false);
+      setError("");
+      onChange();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  if (!editing) {
+    return (
+      <section className="card">
+        <h2>Your food rules</h2>
+        <p>{user.diet === "nonveg" ? "Eats everything" : user.diet === "veg" ? "Vegetarian" : user.diet === "jain" ? "Jain" : "Vegetarian + egg"}{user.allergens.length > 0 && <>, no {user.allergens.map(label).join(", no ")}</>}</p>
+        <p className="small">{user.city}{user.budget !== null && ` · usually under ₹${user.budget}`}</p>
+        <button className="quiet" onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Edit</button>
+      </section>
+    );
+  }
+  return (
+    <form className="card" onSubmit={save}>
+      <h2>Your food rules</h2>
+      <ProfileFields value={form} onChange={setForm} withAddress />
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="row">
+        <button className="primary">Save</button>
+        <button type="button" className="quiet" onClick={() => setEditing(false)}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function ConnectCard() {
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const create = () => {
+    setError("");
+    api<{ token: string }>("POST", "/mcp-token").then((r) => setToken(r.token), (err: Error) => setError(err.message));
+  };
+  return (
+    <section className="card">
+      <h2>Use another assistant</h2>
+      <p className="small">Any MCP app can order for you under the same food rules.</p>
+      {token ? (
+        <>
+          <label>Address<input readOnly value={`${location.origin}/mcp`} onFocus={(e) => e.target.select()} /></label>
+          <label>Your token<input readOnly value={token} onFocus={(e) => e.target.select()} /></label>
+          <p className="small">Keep this secret. It is shown only once, and it can order food as you.</p>
+        </>
+      ) : (
+        <>
+          <button className="quiet" onClick={create}>Create access token</button>
+          <p className="small">A new token disconnects the previous one.</p>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
