@@ -9,7 +9,7 @@ from the web app, with diet, allergen and spending rules enforced in code.
   [ARCHITECTURE.md](ARCHITECTURE.md).
 - **Open to any assistant:** 8 typed MCP tools with a token for each user.
 
-**Status:** runs locally. Not deployed yet.
+**Live:** https://safebite-beige.vercel.app (MCP endpoint: `https://safebite-beige.vercel.app/mcp`)
 
 ## Run locally
 
