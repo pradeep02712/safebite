@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Cart, type Group, type Order, type User } from "./api.ts";
-import { DishName } from "./Bill.tsx";
+import { DishArt, DishName } from "./Bill.tsx";
 import { GroupCard } from "./GroupCard.tsx";
+import { Journey } from "./Journey.tsx";
 import { describeRules, DietField, fromUser, markFor, PlaceFields, Thali, toProfile, type ProfileForm } from "./ProfileFields.tsx";
 import { Mark } from "./marks.tsx";
-import { isFinished, STAGES } from "./stages.ts";
+import { isFinished, NOW, STAGES } from "./stages.ts";
 import { ConfirmButton, Problem, Skeleton, Stepper } from "./ui.tsx";
 
 interface Props {
@@ -38,7 +39,7 @@ export function SidePanel({ open, onClose, problem, user, onUser, cart, order, g
         <>
           {live && <Tracker order={order} onChange={onChange} />}
           {(cart.items.length > 0 || !live) && <CartCard cart={cart} onChange={onChange} onReview={onReview} />}
-          {order && !live && <LastOrder order={order} />}
+          {order && !live && <LastOrder order={order} onChange={onChange} />}
         </>
       )}
       <GroupCard group={group} onChange={onChange} />
@@ -49,7 +50,7 @@ export function SidePanel({ open, onClose, problem, user, onUser, cart, order, g
   );
 }
 
-const time = (at: string) => new Date(at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const time = (at: string, plusMinutes = 0) => new Date(Date.parse(at) + plusMinutes * 60_000).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 
 function Tracker({ order, onChange }: { order: Order; onChange: () => void }) {
   const [error, setError] = useState("");
@@ -61,17 +62,25 @@ function Tracker({ order, onChange }: { order: Order; onChange: () => void }) {
   const reached = stages.findIndex(([s]) => s === order.status);
 
   return (
-    <section className="bill" aria-labelledby="tracking">
-      <h2 id="tracking">{order.restaurant.name}</h2>
-      <Route progress={reached / (stages.length - 1)} />
-      <ol className="stages">
-        {stages.map(([status, name], i) => (
-          <li key={status} className={i <= reached ? "reached" : ""} aria-current={i === reached ? "step" : undefined}>
-            {name}{i <= reached && <time>{time(order.timeline.find((t) => t.status === status)!.at)}</time>}
-          </li>
-        ))}
-      </ol>
+    <section className="bill tracker" aria-labelledby="tracking">
+      <Journey status={order.status} />
+      <div>
+        <h2 id="tracking">{NOW[order.status]}</h2>
+        <p className="small">{order.restaurant.name}</p>
+      </div>
+      <p className="eta"><span>Expected by</span><strong>{time(order.placed_at, order.eta_minutes)}</strong></p>
+      <div className="bar" aria-hidden="true">{stages.slice(1).map(([status], i) => <span key={status} className={i < reached ? "done" : i === reached ? "now" : ""} />)}</div>
       <p className="sr-only" role="status">Your order is now: {STAGES[order.status as keyof typeof STAGES]}</p>
+      <details>
+        <summary>See each step</summary>
+        <ol className="stages">
+          {stages.map(([status, name], i) => (
+            <li key={status} className={i <= reached ? "reached" : ""} aria-current={i === reached ? "step" : undefined}>
+              {name}{i <= reached && <time>{time(order.timeline.find((t) => t.status === status)!.at)}</time>}
+            </li>
+          ))}
+        </ol>
+      </details>
       <ul className="lines">{order.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><DishName item={i} count /><span>₹{i.line_total}</span></li>)}</ul>
       <p className="total"><span>Total</span><span>₹{order.total}</span></p>
       {order.items.some((i) => i.for) && <p className="small">{split(order)}</p>}
@@ -82,23 +91,34 @@ function Tracker({ order, onChange }: { order: Order; onChange: () => void }) {
   );
 }
 
-/** The scooter moves along the road as the order does. */
-const Route = ({ progress }: { progress: number }) => (
-  <svg className="route" viewBox="0 0 320 84" aria-hidden="true">
-    <path d="M0 70h320" stroke="#8f9ca8" strokeWidth="14" /><path d="M6 70h308" stroke="#fff" strokeWidth="2" strokeDasharray="10 9" />
-    <g><rect x="8" y="24" width="44" height="39" fill="#f7b801" /><path d="M4 26h52l-5-13H9z" fill="#a3190f" /><path d="M15 26l3-13h7l-1 13zM33 26l-1-13h7l3 13z" fill="#fff" /><rect x="14" y="38" width="14" height="25" fill="#35123f" /><rect x="33" y="38" width="13" height="12" fill="#fff0bd" /></g>
-    <g><rect x="272" y="34" width="38" height="29" fill="#fff0bd" /><path d="M266 36 291 13l25 23z" fill="#35123f" /><rect x="285" y="44" width="12" height="19" fill="#0b7a3b" /></g>
-    <g className="scooter" style={{ transform: `translateX(${56 + progress * 158}px)` }}>
-      <circle cx="10" cy="63" r="7.500" fill="#35123f" /><circle cx="42" cy="63" r="7.500" fill="#35123f" /><circle cx="10" cy="63" r="3" fill="#dbe1e6" /><circle cx="42" cy="63" r="3" fill="#dbe1e6" />
-      <path d="M4 58c0-9 8-11 15-10l4 7h9l5-19 5 1-1 8 6 13h-7c-2-5-7-5-8 0H18c-2-6-11-6-14 0z" fill="#0b7a3b" /><rect x="0" y="31" width="19" height="16" rx="2" fill="#f7b801" /><path d="M0 37h19" stroke="#35123f" strokeWidth="1.500" />
-      <path d="M22 48c-2-9 0-15 5-17l8 7 4 0" stroke="#a3190f" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" fill="none" /><circle cx="28" cy="22" r="7.500" fill="#35123f" /><path d="M29 21h7v4h-6z" fill="#f3c98a" />
-    </g>
-  </svg>
-);
-
-const LastOrder = ({ order }: { order: Order }) => (
-  <p className="small">Last order: {order.restaurant.name}, ₹{order.total}, {order.status === "CANCELLED" ? "cancelled" : "delivered"}.</p>
-);
+/** Puts the last meal back in the cart. The dishes, prices and food rules are checked again on the way, as for any other dish. */
+function LastOrder({ order, onChange }: { order: Order; onChange: () => Promise<void> }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const again = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      for (const { dish_id, quantity } of order.items) await api("POST", "/cart/items", { dish_id, quantity, mode: "set" });
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      await onChange();
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="last" aria-labelledby="last">
+      <div className="plates">{order.items.slice(0, 3).map((i) => <DishArt key={`${i.dish_id} ${i.for}`} name={i.name} />)}</div>
+      <div>
+        <h2 id="last">Last order</h2>
+        <p className="small">{order.restaurant.name}, ₹{order.total}, {order.status === "CANCELLED" ? "cancelled" : "delivered"}</p>
+      </div>
+      {order.items.every((i) => !i.for) && <button onClick={() => void again()} disabled={busy}>{busy ? "Adding…" : "Order again"}</button>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
+  );
+}
 
 /** Who owes what in a group order. */
 function split(order: Order): string {
@@ -141,7 +161,7 @@ function CartCard({ cart, onChange, onReview }: { cart: Cart; onChange: () => Pr
           <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
           {cart.issues.map((i) => <p key={i.message} className="error">{i.message}</p>)}
           <button className="primary" onClick={onReview}>Review order</button>
-          <p className="small">Nothing is ordered until you see the bill and say yes.</p>
+          <p className="small">No extra fees. Nothing is ordered until you see the bill and say yes.</p>
         </>
       )}
       {error && <p className="error" role="alert">{error}</p>}
