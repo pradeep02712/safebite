@@ -1,76 +1,130 @@
+import { plainText } from "../plain-text.ts";
 import { parseAllergen } from "../safety/allergens.ts";
 
 // Assistants often pass on the user's own words, such as "spicy chicken for two under 300".
 // This separates the limits in them from the words that name food or a restaurant.
 
 export interface ParsedQuery {
-  /** Words that must be found in a dish, its cuisine or its restaurant. */
-  terms: string[];
+  /** Foods asked for. A dish must match every word of at least one. "Dosa or idli" gives two. */
+  wanted: string[][];
+  /** From "dosa and idli": better from one restaurant, because an order comes from one. */
+  together: boolean;
   min_spice?: number;
   max_spice?: number;
+  min_price?: number;
   max_price?: number;
   max_eta_minutes?: number;
+  /** From "cheapest" or "fastest". */
+  sort?: "price" | "eta";
   /** "veg" and "non veg" describe the dish. They are not part of its name. */
   kind?: "veg" | "nonveg";
   jain: boolean;
   /** From "no peanuts" or "gluten free". Added to the user's own allergens, never replacing them. */
   exclude_allergens: string[];
+  /** Things to leave out that restaurants give no data on, such as "coriander". */
+  uncheckable: string[];
 }
 
+/** Words that say nothing about which dish is meant. */
 const FILLER = new Set(
-  ("a an the some any me my i am we us that arrives want get give order find show food dish dishes meal please something anything from for of and with to in at on is it no not without too very " +
-    "good best nice tasty delicious great popular hot fresh quick fast light lunch dinner breakfast snack " +
-    "one two three four five six seven eight nine ten people person rs rupees").split(" "),
+  (
+    "a an the some any me my i am we us our you that this it is are be arrives arriving want wants need get give order find show search looking craving food foods dish dishes meal please pls something anything " +
+    "from for of to in at on by no not without too very really so bit little less more good best nice tasty yummy delicious great popular famous top highest high rated rating favourite favorite special " +
+    "hot fresh light heavy filling crispy crunchy soft creamy juicy cold ice warm homely authentic simple plain classic large big small plate plates bowl portion portions serving servings piece pieces " +
+    "lunch dinner breakfast brunch snack snacks tonight today now evening morning night family office party main course item items option options near nearby me here around delivery delivered deliver " +
+    "one two three four five six seven eight nine ten people person persons kids rs inr rupee rupees rupaye price priced cost costing " +
+    // Hinglish
+    "kuch khana khane mujhe hume chahiye chaiye hai ho ka ki ke ko se mein wala wali wale ek karo kar mangao mangwa accha acha halka garam andar bhai yaar"
+  ).split(" "),
 );
 
-const LESS_SPICY = /\b(?:less|not|non|no|low)[\s-]+(?:(?:too|very|so|that)\s+)?(?:spicy|spice|teekha|tikha)\b|\bmild\b/g;
-const SPICY = /\b(?:spicy|teekha|tikha|fiery)\b/g;
-const MINUTES = /(?:\b(?:in|within|under|below|less than|max|up ?to)\s+)?\b(\d{1,3})\s*(?:mins?|minutes?)\b/g;
-const PRICE = /\b(?:under|below|within|less than|max|up ?to)\s*(?:₹|rs\.?|inr)?\s*(\d{2,5})\b(?:\s*(?:rs|rupees)\b)?/g;
-const PORTIONS = /^\s*\d{1,2}\s+(?=\p{L})|\bfor\s+\d{1,2}\b/gu;
+const LESS_SPICY = /\b(?:less|not|non|no|low|kam)[\s-]+(?:(?:too|very|so|that)\s+)?(?:spicy|spice|teekha|tikha)\b|\bmild(?:er)?\b/g;
+const SPICY = /\b(?:spicy|spicier|teekha|tikha|fiery)\b/g;
+/** "Less spicy than chilli paneer" is not a request for chilli paneer. */
+const COMPARED_WITH = /\bthan\s+.*$/g;
+const MINUTES = /(?:\b(?:in|within|under|below|less than|max|up ?to)\s+)?(?:\b\d{1,3}\s*(?:-|to)\s*)?\b(\d{1,3})\s*(?:mins?|minutes?)\b(?:\s*(?:max|or less|ke andar|mein)\b)?/g;
+const RUPEES = String.raw`(?:₹|\brs\.?|\binr)?\s*`;
+const AFTER_AMOUNT = String.raw`\b(?:\s*(?:rs|rupees|rupaye)\b)?`;
+const PRICE_RANGE = new RegExp(String.raw`(?:\b(?:between|from)\s+)?${RUPEES}\b(\d{2,5})\s*(?:-|to|and)\s*${RUPEES}(\d{2,5})${AFTER_AMOUNT}`, "g");
+/** "Around 300" leaves some room above 300. */
+const ABOUT = new RegExp(String.raw`\b(?:around|about|approx(?:imately)?|roughly|near)\s+${RUPEES}(\d{2,5})${AFTER_AMOUNT}`, "g");
+const PRICE = new RegExp(
+  String.raw`\b(?:under|below|within|(?:less|cheaper|(?:no|not) more) than|not (?:over|above)|at most|max(?:imum)?|up ?to|budget(?: is| of)?)\s*(?:of\s*)?${RUPEES}(\d{2,5})${AFTER_AMOUNT}` +
+    String.raw`|${RUPEES}\b(\d{2,5})\s*(?:rs\.?|rupees|rupaye)?\s*(?:max(?:imum)?\b|(?:or|and) (?:less|below|under)\b|(?:ke|se) (?:andar|neeche|kam)\b)` +
+    String.raw`|(?:₹|\brs\.?|\binr)\s*(\d{2,5})\b|\b(\d{2,5})\s*(?:rs|rupees|rupaye)\b`,
+  "g",
+);
+const CHEAP = /\b(?:cheap(?:est|er)?|affordable|inexpensive|economical|budget|lowest price|sasta|saste|sasti)\b/g;
+const FAST = /\b(?:fast(?:est|er)?|quick(?:est|er|ly)?|soonest|earliest|asap|as soon as possible|jaldi)\b/g;
+const PORTIONS = /\bfor\s+\d{1,2}\b|\b\d{1,2}\s*x\b|\bx\s*\d{1,2}\b/g;
+/** "2 dosa" is two of them. A number after a name belongs to a restaurant, as in "Dosa Point 32". */
+const COUNT = /^\s*\d{1,2}\s+(?=\p{L})/u;
 const NON_VEG = /\bnon[\s-]?veg(?:etarian)?\b/g;
 const VEG = /\b(?:pure\s+)?veg(?:etarian)?\b/g;
+const VEGAN = /\bvegan\b/g;
 const JAIN = /\bjain\b/g;
-const WITHOUT = /\b(?:no|without)\s+(tree nuts?|[a-z]+)|\b(tree nut|[a-z]+)[\s-]free\b/g;
+const WITHOUT = /\b(?:no|without|bina)\s+(?:any\s+)?(tree nuts?|[a-z]+)|\b(tree nut|[a-z]+)[\s-]free\b/g;
+/** Jain dishes contain neither. */
+const NOT_IN_JAIN_FOOD = /^(?:onions?|garlic|pyaa?z|lahsun|lehsun)$/;
+/** Real allergens that restaurants here give no data on. They block, exactly as in `exclude_allergens`. */
+const UNLISTED_ALLERGENS = /^(?:sesame|til|mustard|sarson|celery|lupin|sulphites?|sulfites?|corn|maize|coconut|mushrooms?|kiwi)$/;
+const TOGETHER = /,|&|\+|\b(?:and|aur|with|plus)\b/;
+const SEPARATOR = /,|;|&|\+|\/|\b(?:and|or|aur|ya|with|plus)\b/;
 
-export const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+export const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u).filter(Boolean);
 /** "biryanis" should find "Biryani". Numbers and short words stay as they are. */
 const stem = (word: string) => (word.length > 3 ? word.replace(/s$/, "") : word);
 
 export function parseQuery(query: string): ParsedQuery {
-  let text = query.toLowerCase();
+  let text = plainText(query);
   const take = (pattern: RegExp): RegExpMatchArray[] => {
     const found = [...text.matchAll(pattern)];
     text = text.replace(pattern, " ");
     return found;
   };
-  const smallest = (found: RegExpMatchArray[]) => (found.length > 0 ? Math.min(...found.map((m) => Number(m[1]))) : undefined);
+  const smallest = (found: RegExpMatchArray[], stretch = 1) =>
+    found.length > 0 ? Math.min(...found.map((m) => Math.round(Number(m.slice(1).find(Boolean)) * stretch))) : undefined;
 
   const mild = take(LESS_SPICY).length > 0;
   const spicy = take(SPICY).length > 0;
   // Minutes first, or "under 30 minutes" would be read as a price.
   const minutes = smallest(take(MINUTES));
-  const price = smallest(take(PRICE));
+  const [range] = take(PRICE_RANGE).map((m) => [Number(m[1]), Number(m[2])].sort((a, b) => a - b));
+  const about = smallest(take(ABOUT), 1.2);
+  const price = smallest(take(PRICE)) ?? range?.[1] ?? about;
+  take(COMPARED_WITH);
+  const cheap = take(CHEAP).length > 0;
+  const fast = take(FAST).length > 0;
   take(PORTIONS);
   const nonveg = take(NON_VEG).length > 0;
-  const veg = take(VEG).length > 0;
-  const jain = take(JAIN).length > 0;
+  const vegan = take(VEGAN).length > 0;
+  const veg = take(VEG).length > 0 || vegan;
+  let jain = take(JAIN).length > 0;
 
-  const exclude = new Set<string>();
+  const exclude = new Set<string>(vegan ? ["dairy", "egg"] : []);
+  const uncheckable = new Set<string>();
   text = text.replace(WITHOUT, (phrase, after?: string, before?: string) => {
-    const labels = parseAllergen(after ?? before!);
-    labels?.forEach((label) => exclude.add(label));
-    return labels ? " " : phrase;
+    const thing = (after ?? before)!;
+    const labels = parseAllergen(thing) ?? (UNLISTED_ALLERGENS.test(thing) ? [thing] : null);
+    if (labels) labels.forEach((label) => exclude.add(label));
+    else if (NOT_IN_JAIN_FOOD.test(thing)) jain = true;
+    else if (FILLER.has(thing)) return phrase;
+    else uncheckable.add(thing);
+    return " ";
   });
 
   return {
-    terms: searchTerms(text),
+    wanted: text.split(SEPARATOR).map((part) => searchTerms(part.replace(COUNT, " "))).filter((terms) => terms.length > 0),
+    together: TOGETHER.test(text),
     ...(mild ? { max_spice: 2 } : spicy && { min_spice: 3 }),
+    ...(range && { min_price: range[0]! }),
     ...(price !== undefined && { max_price: price }),
     ...(minutes !== undefined && { max_eta_minutes: minutes }),
+    ...(cheap ? { sort: "price" as const } : fast && { sort: "eta" as const }),
     ...(nonveg ? { kind: "nonveg" as const } : veg && { kind: "veg" as const }),
     jain,
     exclude_allergens: [...exclude],
+    uncheckable: [...uncheckable],
   };
 }
 

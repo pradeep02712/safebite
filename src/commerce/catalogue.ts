@@ -47,6 +47,8 @@ export interface SearchResult {
   city: string;
   delivers_to_you: boolean;
   restaurants: RestaurantResult[];
+  /** What part of the request these results do not cover, so nothing is left out silently. */
+  note?: string;
   /** Present only when nothing matched: why, and what could be offered instead. */
   no_match?: {
     reason: NoMatchReason;
@@ -76,27 +78,41 @@ interface Row extends DishFacts {
 const byRating = (a: { rating: number; eta_minutes: number }, b: { rating: number; eta_minutes: number }) =>
   b.rating - a.rating || a.eta_minutes - b.eta_minutes;
 
+const SORT = {
+  rating: byRating,
+  price: (a: Row & { eta_minutes: number }, b: Row & { eta_minutes: number }) => a.price - b.price || byRating(a, b),
+  eta: (a: Row & { eta_minutes: number }, b: Row & { eta_minutes: number }) => a.eta_minutes - b.eta_minutes || byRating(a, b),
+};
+
 /** The dish without its size, so alternatives are not five sizes of one dish. */
 const baseName = (name: string) => name.replace(/ \((Regular|Large|Combo|Special)\)$/, "");
 
 /** Words that describe a kind of food without being in any name. */
 const MEANS_CUISINE: Record<string, string> = { sweet: "dessert", meetha: "dessert" };
+const CURRY = /curry|butter|makhani|kadai|rogan|chettinad|crab masala/i;
+const STARTER = /chilli paneer|manchurian|fish fry|kathi roll|tikka|medu vada|grilled/i;
+const MEANS_DISHES: Record<string, RegExp> = { curry: CURRY, currie: CURRY, gravy: CURRY, sabzi: CURRY, starter: STARTER, appetizer: STARTER, appetiser: STARTER };
+
+const isFoodWord = (term: string, dishWords: string[]) =>
+  Object.hasOwn(MEANS_CUISINE, term) || Object.hasOwn(MEANS_DISHES, term) || termMatches(term, dishWords);
 
 /**
  * Decides which dishes the words ask for. Restaurants here have names like "Dosa Point 32" and sell other
  * food, so one word of a restaurant's name says nothing about its dishes when that word is also a dish.
  */
 function textMatcher(terms: string[], dishWords: string[]) {
-  const isFood = (term: string) => Object.hasOwn(MEANS_CUISINE, term) || termMatches(term, dishWords);
+  const isFood = (term: string) => isFoodWord(term, dishWords);
   return (d: Pick<Row, "name" | "cuisine" | "restaurant">): boolean => {
     const name = words(d.name);
     const cuisine = words(d.cuisine);
     const restaurant = words(d.restaurant);
     const restaurantNamed = terms.filter((t) => termMatches(t, restaurant)).length >= 2;
+    // In "dosa from Dosa Junction 7" the first "dosa" is the food, so the restaurant's name does not count for it.
     return terms.every(
-      (t) =>
+      (t, i) =>
         termMatches(t, name) ||
-        (termMatches(t, restaurant) && (restaurantNamed || !isFood(t))) ||
+        (Object.hasOwn(MEANS_DISHES, t) && MEANS_DISHES[t]!.test(d.name)) ||
+        (termMatches(t, restaurant) && (restaurantNamed || !isFood(t)) && !(isFood(t) && terms.includes(t, i + 1))) ||
         (termMatches(MEANS_CUISINE[t] ?? t, cuisine) && !termMatches(t, dishWords)),
     );
   };
@@ -129,19 +145,30 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
   const all = rows.map((r) => ({ ...r, eta_minutes: etaMinutes(r.prep_minutes, r, shopper.destination) }));
   type Dish = (typeof all)[number];
 
-  const { dishWords, allWords } = said.terms.length > 0 ? await vocabulary(db) : { dishWords: [], allWords: [] };
-  const terms = said.terms.map((t) => (Object.hasOwn(MEANS_CUISINE, t) ? t : correctSpelling(t, allWords)));
-  const matchesTerms = textMatcher(terms, dishWords);
+  const { dishWords, allWords } = said.wanted.length > 0 ? await vocabulary(db) : { dishWords: [], allWords: [] };
+  const isKnown = (t: string) => isFoodWord(t, dishWords) || termMatches(t, allWords);
+  const wanted: string[][] = [];
+  for (const part of said.wanted) {
+    const terms = part.map((t) => (isKnown(t) ? t : correctSpelling(t, allWords)));
+    // "Biryani, from Royal Point 9" is one request. A part that names a restaurant belongs to the food before it.
+    const placeOnly = terms.length >= 2 && all.some((d) => terms.every((t) => termMatches(t, words(d.restaurant))));
+    if (placeOnly && wanted.length > 0) wanted.at(-1)!.push(...terms);
+    else wanted.push(terms);
+  }
+  const terms = wanted.flat();
+  const matchers = wanted.map((part) => textMatcher(part, dishWords));
+  const matchesTerms = (d: Dish) => matchers.length === 0 || matchers.some((matches) => matches(d));
   const cuisineTerms = searchTerms(filters.cuisine ?? "");
+  const isKind = (d: Dish) => (!said.kind || d.veg_type === said.kind) && (!said.jain || (d.veg_type === "veg" && d.jain_friendly));
   const matchesText = (d: Dish) =>
     matchesTerms(d) &&
-    (!said.kind || d.veg_type === said.kind) &&
-    (!said.jain || d.jain_friendly) &&
+    isKind(d) &&
     cuisineTerms.every((t) => termMatches(t, words(d.cuisine)));
   const isSafe = (d: Dish) => checkDish(shopper, d).length === 0;
   const passesFilters = (d: Dish) =>
     (!filters.veg_only || d.veg_type === "veg") &&
     d.price <= filters.max_price &&
+    d.price >= (said.min_price ?? 0) &&
     d.restaurant_rating >= (filters.min_rating ?? 0) &&
     d.eta_minutes <= filters.max_eta_minutes &&
     d.spice_level >= (filters.min_spice ?? 0) &&
@@ -151,21 +178,30 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
   const asked = all.filter(matchesText);
   const open = asked.filter((d) => d.is_open);
   const safe = open.filter(isSafe);
-  const matches = safe.filter(passesFilters).sort(byRating);
+  const matches = safe.filter(passesFilters).sort(SORT[said.sort ?? "rating"]);
+  const notes = said.uncheckable.length > 0 ? [`Restaurants give no data on ${said.uncheckable.join(", ")}, so that could not be checked. Tell the user.`] : [];
 
   if (matches.length > 0) {
-    return { city: shopper.city, delivers_to_you: !shopper.browsing, restaurants: groupByRestaurant(matches, shopper).slice(0, filters.limit ?? 5) };
+    const missing = wanted.filter((_, i) => !matches.some(matchers[i]!)).map((part) => part.join(" "));
+    if (missing.length > 0) notes.unshift(`Nothing suitable was found for: ${missing.join(", ")}. Tell the user, and do not offer these dishes as if they were that.`);
+    return {
+      city: shopper.city,
+      delivers_to_you: !shopper.browsing,
+      restaurants: groupByRestaurant(matches, shopper, matchers, said.together).slice(0, filters.limit ?? 5),
+      ...(notes.length > 0 && { note: notes.join(" ") }),
+    };
   }
 
-  const elsewhere = all.filter((d) => d.is_open && isSafe(d) && passesFilters(d)).sort(byRating);
+  const elsewhere = all.filter((d) => d.is_open && isSafe(d) && isKind(d) && passesFilters(d)).sort(byRating);
   const askedCuisines = new Set(asked.map((d) => d.cuisine));
   let reason: NoMatchReason;
   let message: string;
   let options: Dish[];
   if (asked.length === 0) {
     reason = "NOT_SOLD_IN_CITY";
-    message = `No restaurant in ${shopper.city} matches this request.`;
-    options = elsewhere;
+    const unknown = terms.filter((t) => !isKnown(t));
+    message = unknown.length > 0 ? `No restaurant in ${shopper.city} lists "${unknown.join(" ")}".` : `No restaurant in ${shopper.city} matches this request.`;
+    options = closestFirst(elsewhere, terms.filter((t) => isFoodWord(t, dishWords)).map((t) => textMatcher([t], dishWords)));
   } else if (open.length === 0) {
     reason = "CLOSED";
     message = `Everything matching this request is at a restaurant that is closed now.`;
@@ -185,7 +221,7 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
 
   if (options.length === 0) {
     // Better to offer the closest thing and say so than to leave the user with nothing.
-    options = all.filter((d) => d.is_open && isSafe(d)).sort((a, b) => a.price - b.price || byRating(a, b));
+    options = all.filter((d) => d.is_open && isSafe(d) && isKind(d)).sort((a, b) => a.price - b.price || byRating(a, b));
     if (options.length > 0) message += " Nothing else passes every filter either, so these alternatives do not. Tell the user how they differ from the request.";
   }
 
@@ -195,6 +231,7 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
     city: shopper.city,
     delivers_to_you: !shopper.browsing,
     restaurants: [],
+    ...(notes.length > 0 && { note: notes.join(" ") }),
     no_match: {
       reason,
       message,
@@ -209,6 +246,12 @@ const preferCuisines = <T extends { cuisine: string }>(dishes: T[], cuisines: Se
   ...dishes.filter((d) => !cuisines.has(d.cuisine)),
 ];
 
+/** Dishes sharing the most words with the request first, so "chicken burger" is answered with chicken. */
+const closestFirst = <T extends Row>(dishes: T[], matchers: ((d: Row) => boolean)[]): T[] => {
+  const shared = new Map(dishes.map((d) => [d, matchers.filter((matches) => matches(d)).length]));
+  return [...dishes].sort((a, b) => shared.get(b)! - shared.get(a)!);
+};
+
 const summarize = (d: Row & { eta_minutes: number }): DishSummary => ({
   dish_id: d.id,
   name: d.name,
@@ -219,29 +262,33 @@ const summarize = (d: Row & { eta_minutes: number }): DishSummary => ({
   eta_minutes: d.eta_minutes,
 });
 
-/** Restaurants in order of their best matching dish. */
-function groupByRestaurant(matches: (Row & { eta_minutes: number })[], shopper: Shopper): RestaurantResult[] {
-  const groups = new Map<string, RestaurantResult>();
-  for (const d of matches) {
-    let group = groups.get(d.restaurant_id);
-    if (!group) {
-      group = {
-        restaurant_id: d.restaurant_id,
-        name: d.restaurant,
-        cuisine: d.cuisine,
-        rating: d.restaurant_rating,
-        price_band: d.price_band,
-        distance_km: Math.round(distanceKm(d, shopper.destination) * 10) / 10,
-        open_hours: d.open_hours,
-        matching_dishes: 0,
-        top_dishes: [],
-      };
-      groups.set(d.restaurant_id, group);
-    }
-    group.matching_dishes++;
-    if (group.top_dishes.length < 3) group.top_dishes.push(summarize(d));
-  }
-  return [...groups.values()];
+const SHOWN_PER_RESTAURANT = 3;
+
+/** Restaurants in order of their best matching dish. For "dosa and idli", those that sell both come first. */
+function groupByRestaurant(matches: (Row & { eta_minutes: number })[], shopper: Shopper, matchers: ((d: Row) => boolean)[], together: boolean): RestaurantResult[] {
+  const menus = new Map<string, typeof matches>();
+  for (const d of matches) menus.set(d.restaurant_id, [...(menus.get(d.restaurant_id) ?? []), d]);
+  const groups = [...menus.values()].map((dishes) => {
+    const first = dishes[0]!;
+    // The best dish for each thing asked for, then the next best of any.
+    const covering = matchers.length > 1 ? matchers.flatMap((matches) => dishes.find(matches) ?? []) : [];
+    return {
+      covers: covering.length,
+      result: {
+        restaurant_id: first.restaurant_id,
+        name: first.restaurant,
+        cuisine: first.cuisine,
+        rating: first.restaurant_rating,
+        price_band: first.price_band,
+        distance_km: Math.round(distanceKm(first, shopper.destination) * 10) / 10,
+        open_hours: first.open_hours,
+        matching_dishes: dishes.length,
+        top_dishes: [...new Set([...covering, ...dishes])].slice(0, SHOWN_PER_RESTAURANT).map(summarize),
+      },
+    };
+  });
+  if (together) groups.sort((a, b) => b.covers - a.covers);
+  return groups.map((g) => g.result);
 }
 
 /** Restaurants sharing part of the name asked for, such as "Dosa Junction 7" for "Spice House 7". */

@@ -31,6 +31,7 @@ export const searchOutput = z.object({
       top_dishes: z.array(dish),
     }),
   ),
+  note: z.string().optional().describe("A part of the request these results do not cover. Tell the user."),
   no_match: z
     .object({
       reason: z.enum(["NOT_SOLD_IN_CITY", "CLOSED", "BLOCKED_BY_DIET_OR_ALLERGENS", "OUTSIDE_FILTERS"]),

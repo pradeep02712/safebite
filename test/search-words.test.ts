@@ -16,7 +16,7 @@ const names = (r: Found) => r.restaurants.flatMap((x) => x.top_dishes.map((d) =>
 const sold = async (city: string, name: string) =>
   (await pool.query("select 1 from dishes d join restaurants r on r.id = d.restaurant_id where r.city = $1 and r.is_open and d.name ilike $2 limit 1", [city, `%${name}%`])).rowCount! > 0;
 
-describe("a dish is found by its own name, in every city", () => {
+describe.concurrent("a dish is found by its own name, in every city", () => {
   it.each([
     ["chicken biryani", "Chicken Biryani"],
     ["masala dosa", "Masala Dosa"],
@@ -45,7 +45,7 @@ describe("a dish is found by its own name, in every city", () => {
   });
 });
 
-describe("limits and tastes written in the query", () => {
+describe.concurrent("limits and tastes written in the query", () => {
   const dishes = (r: Found) => r.restaurants.flatMap((x) => x.top_dishes);
 
   it("reads spice", async () => {
@@ -105,7 +105,7 @@ describe("limits and tastes written in the query", () => {
   });
 });
 
-describe("restaurants, cuisines and things nobody sells", () => {
+describe.concurrent("restaurants, cuisines and things nobody sells", () => {
   it("still finds restaurants by name, and dishes at a named restaurant", async () => {
     expect((await search({}, { query: "Dosa Junction 7" })).restaurants.map((r) => r.restaurant_id)).toEqual(["R007"]);
     const { rows } = await pool.query<{ id: string; name: string; city: string }>("select id, name, city from restaurants where is_open");
@@ -126,5 +126,101 @@ describe("restaurants, cuisines and things nobody sells", () => {
 
   it.each(["pizza", "sushi", "burger", "pasta", "momos", "vegan cake", "Spice House 7", "zzz"])("does not pretend to sell %s", async (query) => {
     for (const city of CITIES) expect((await search({ city }, { query })).no_match?.reason, city).toBe("NOT_SOLD_IN_CITY");
+  });
+});
+
+describe.concurrent("everyday phrases", () => {
+  const dishes = (r: Found) => r.restaurants.flatMap((x) => x.top_dishes);
+
+  it.each([
+    ["Dosa", ["cheapest dosa", "cheap dosa", "fastest dosa", "quickest dosa", "best rated dosa", "top rated dosa", "dosa around 300", "crispy dosa", "dosa near me", "dosa nearby",
+      "dosa delivered fast", "a plate of dosa", "affordable dosa", "family dinner dosa", "मसाला डोसा", "mujhe sasta dosa chahiye", "vegetarian dosa below 400"]],
+    ["Paneer", ["paneer curry", "homely paneer", "cheap and best paneer", "a paneer starter", "paneer items under Rs. 400"]],
+    ["Chicken", ["chicken starter", "chicken main course", "chicken curry, not too spicy please", "juicy chicken"]],
+  ])("finds %s for each of them", async (dish, queries) => {
+    for (const query of queries) {
+      const found = names(await search({}, { query }));
+      expect(found.length, query).toBeGreaterThan(0);
+      for (const name of found) expect(name, query).toContain(dish);
+    }
+  });
+
+  it("puts the cheapest or the fastest first", async () => {
+    const all = dishes(await search({}, { query: "dosa" }));
+    const { rows } = await pool.query("select min(price)::int least from dishes d join restaurants r on r.id = d.restaurant_id where r.city = 'Bengaluru' and r.is_open and d.name like '%Dosa%'");
+    expect(dishes(await search({}, { query: "cheapest dosa" }))[0]!.price).toBe(rows[0].least);
+    expect(dishes(await search({}, { query: "fastest dosa" }))[0]!.eta_minutes).toBeLessThanOrEqual(Math.min(...all.map((d) => d.eta_minutes)));
+  });
+
+  it("finds either dish, and prefers one restaurant for both", async () => {
+    const either = names(await search({}, { query: "paneer or chicken" }));
+    expect(either.some((n) => n.includes("Paneer")) && either.some((n) => n.includes("Chicken"))).toBe(true);
+    for (const query of ["dosa and idli", "2 dosa and 1 idli", "idli, dosa", "dosa aur idli"]) {
+      const first = (await search({}, { query })).restaurants[0]!.top_dishes.map((d) => d.name);
+      expect(first.some((n) => n.includes("Dosa")) && first.some((n) => n.includes("Idli")), query).toBe(true);
+    }
+  });
+
+  it("says which part it could not find", async () => {
+    const half = await search({}, { query: "dosa and pizza" });
+    expect(half.note).toContain("pizza");
+    expect(names(half).every((n) => n.includes("Dosa"))).toBe(true);
+    const none = await search({}, { query: "chicken burger" });
+    expect(none.no_match).toMatchObject({ reason: "NOT_SOLD_IN_CITY", message: expect.stringContaining('"burger"') });
+    expect(none.no_match!.alternatives[0]!.name).toContain("Chicken");
+  });
+
+  it.each([
+    ["dosa between 280 and 300", 280, 300],
+    ["dosa 280-300 rupees", 280, 300],
+    ["dosa 300 max", 0, 300],
+    ["dosa ₹300 or less", 0, 300],
+    ["dosa not more than 300", 0, 300],
+    ["300 ke andar dosa", 0, 300],
+    ["dosa under 0.3k", 0, 300],
+  ])("reads the price in %s", async (query, least, most) => {
+    const found = dishes(await search({}, { query }));
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((d) => d.price >= least && d.price <= most)).toBe(true);
+  });
+
+  it("treats a dish named for comparison as a comparison", async () => {
+    const found = dishes(await search({}, { query: "something less spicy than chilli paneer" }));
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every((d) => d.spice_level <= 2)).toBe(true);
+  });
+
+  it("keeps a restaurant named after a comma", async () => {
+    expect((await search({ city: "Pune" }, { query: "gulab jamun, from Chaat Point 23" })).restaurants.map((r) => r.restaurant_id)).toEqual(["R023"]);
+    // Dosa Junction 7 sells no dosa.
+    expect((await search({}, { query: "dosa, from Dosa Junction 7" })).restaurants).toEqual([]);
+  });
+});
+
+describe.concurrent("things to leave out", () => {
+  const facts = async (r: Found) =>
+    (await pool.query("select name, veg_type, jain_friendly, allergens from dishes where id = any($1)", [
+      [...r.restaurants.flatMap((x) => x.top_dishes), ...(r.no_match?.alternatives ?? [])].map((d) => d.dish_id),
+    ])).rows;
+
+  it("reads vegan as no meat, egg or dairy", async () => {
+    const found = await facts(await search({}, { query: "vegan rice" }));
+    expect(found.length).toBeGreaterThan(0);
+    for (const d of found) expect(d.veg_type === "veg" && !d.allergens.includes("dairy") && !d.allergens.includes("egg"), d.name).toBe(true);
+  });
+
+  it("offers Jain dishes to someone avoiding onion, and only Jain ones to someone asking for Jain", async () => {
+    for (const query of ["paneer without onion", "jain dosa", "no garlic please"]) {
+      const found = await facts(await search({ city: "Mumbai" }, { query }));
+      expect(found.length, query).toBeGreaterThan(0);
+      for (const d of found) expect(d.veg_type === "veg" && d.jain_friendly, `${query}: ${d.name}`).toBe(true);
+    }
+  });
+
+  it("blocks when an allergen has no data, and says so when a taste cannot be checked", async () => {
+    expect((await search({}, { query: "rice without sesame" })).no_match!.reason).toBe("BLOCKED_BY_DIET_OR_ALLERGENS");
+    const taste = await search({}, { query: "rice without coriander" });
+    expect(taste.restaurants.length).toBeGreaterThan(0);
+    expect(taste.note).toContain("coriander");
   });
 });

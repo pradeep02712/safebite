@@ -1,3 +1,4 @@
+import { plainText } from "../plain-text.ts";
 import { parseAllergen } from "../safety/allergens.ts";
 
 /** Limits on a whole order, in rupees and minutes. */
@@ -16,20 +17,6 @@ export interface Stated extends Limits {
 const BEFORE = /\b(?:no|without|avoid|free (?:of|from)|(?:can't|cant|cannot|can not|don't|dont|do not|must not) (?:have|eat)|bina)\s+((?:[a-z_-]+[\s,/&]*){1,8})/g;
 const AFTER = /\b([a-z]+(?:[ _][a-z]+)?)(?:[ -]free\b| allergy\b| allergic\b| se allergy\b| ki allergy\b| nahi\b| nahin\b| mat\b| ke bina\b)/g;
 const CONNECTORS = new Set(["and", "or", "aur", "ya", "any", "to", "se", "both"]);
-
-/**
- * Voice input in Hindi arrives in Devanagari. The words that carry an allergy or a limit are written in Latin
- * letters first, so the patterns here read both. Other words are left alone.
- */
-const FROM_DEVANAGARI = new Map(
-  Object.entries({
-    मूंगफली: "moongphali", मूँगफली: "moongphali", दूध: "doodh", दही: "dahi", मक्खन: "makhan", घी: "ghee", पनीर: "paneer", गेहूं: "gehun", गेहूँ: "gehun", मैदा: "maida",
-    सोया: "soya", काजू: "kaju", बादाम: "badam", अखरोट: "akhrot", पिस्ता: "pista", अंडा: "anda", अंडे: "anda", अण्डा: "anda", झींगा: "jhinga", मछली: "machli",
-    एलर्जी: "allergy", एलर्जिक: "allergic", से: "se", की: "ki", के: "ke", का: "ka", और: "aur", या: "ya", नहीं: "nahi", मत: "mat", बिना: "bina",
-    अंदर: "andar", अन्दर: "andar", कम: "kam", नीचे: "neeche", रुपये: "rupaye", रुपए: "rupaye", मिनट: "minute", में: "mein",
-  }).map(([hindi, latin]) => [hindi.normalize("NFC"), latin]),
-);
-const inLatin = (text: string) => text.normalize("NFC").replace(/[\p{Script=Devanagari}\p{M}]+/gu, (word) => FROM_DEVANAGARI.get(word) ?? word);
 
 /** Reads a list such as "peanuts, soy and tree nuts" until the first word that is not an allergen. */
 function leadingAllergens(text: string): string[] {
@@ -96,7 +83,7 @@ const ANY_PRICE =
 const ANY_TIME = /\b(?:no (?:rush|hurry)|any ?time|time (?:does not|doesn't|doesnt) matter|take your time)\b/;
 
 export function readStated(message: string): Stated {
-  const text = inLatin(message.toLowerCase()).replace(/\u2019/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const text = plainText(message);
   const allergens = new Set<string>();
   const add = (labels: readonly string[]) => labels.forEach((a) => allergens.add(a));
   for (const m of text.matchAll(ALLERGIC_TO)) add(namedAllergies(m[1]!));
