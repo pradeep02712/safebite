@@ -5,25 +5,25 @@ import { readStated } from "../src/genie/stated.ts";
 
 describe("plain yes", () => {
   it.each(["yes", "Yes!", "yes please", "ok", "Okay, place the order", "sure, go ahead", "place it", "haan", "Haan ji", "haan kar do",
-    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it", "yes thanks", "haan haan", "ok good", "ok place it, thanks", "ha"])("%s agrees", (m) => {
+    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it", "yes thanks", "haan haan", "ok good", "yess", "yea", "yup go", "confirm karo", "haan bhai kar de", "ok go", "proceed with order", "book it", "let's do it", "ok place it, thanks", "ha"])("%s agrees", (m) => {
     expect(isPlainYes(m)).toBe(true);
   });
 
   it.each(["", "no", "yes?", "yes but make it two", "yes, and add a coke", "haan do", "haan, do dosa", "ok cancel", "not yes", "don't place it",
     "do not place the order", "yes no", "order", "order pizza", "is it ok", "yes 2", "nahi", "haan par mirchi kam", "wait", "👍 later", "good",
-    "never do it", "mat kar do", "yes ".repeat(40)])("%s does not", (m) => {
+    "never do it", "mat kar do", "theek karo", "theek kar do", "let's go with dosa", "ok go back", "cancel karo", "haan cancel kar de", "book a table", "go", "not good", "👎", "yes ".repeat(40)])("%s does not", (m) => {
     expect(isPlainYes(m)).toBe(false);
   });
 });
 
 it("asks again when a reply may be a yes, a laugh or a goodbye", () => {
-  for (const m of ["ha ha", "haha", "Ha ha ha!", "hehe", "lol", "ok thanks", "ok thank you", "thanks", "theek hai thanks"]) expect([m, isUnclear(m), isPlainYes(m)]).toEqual([m, true, false]);
-  for (const m of ["yes", "yes thanks", "haan", "no thanks", "ok cancel", "a dosa please", "thanks, add a coke", ""]) expect([m, isUnclear(m)]).toEqual([m, false]);
+  for (const m of ["ha ha", "haha", "Ha ha ha!", "hehe", "lol", "ok thanks", "ok thank you", "thanks", "theek hai thanks", "👍", "👍🏽", "👌 ", "done", "perfect", "sounds good", "cool", "theek kar do"]) expect([m, isUnclear(m), isPlainYes(m)]).toEqual([m, true, false]);
+  for (const m of ["yes", "yes thanks", "haan", "no thanks", "ok cancel", "a dosa please", "thanks, add a coke", "", " ", "👎", "not good", "good, and a coke"]) expect([m, isUnclear(m)]).toEqual([m, false]);
 });
 
 describe("stated limits and allergens", () => {
   it.each([
-    ["order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian", { allergens: ["peanut"], max_total: 300, max_eta_minutes: 30 }],
+    ["order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian", { allergens: ["peanut"], diet: "veg", max_total: 300, max_eta_minutes: 30 }],
     ["a vegetarian dinner without dairy under 350", { allergens: ["dairy"], max_total: 350 }],
     ["chinese food, I am allergic to soy", { allergens: ["soy"] }],
     ["jain food, gluten free", { allergens: ["gluten"] }],
@@ -55,6 +55,33 @@ describe("stated limits and allergens", () => {
     ["I have a sesame allergy", { allergens: ["sesame"] }],
     ["mujhe til se allergy hai", { allergens: ["til"] }],
     ["allergic to sesame and want a dosa", { allergens: ["sesame"] }],
+    ["lactose intolerant", { allergens: ["dairy"] }],
+    ["I have a gluten intolerance", { allergens: ["gluten"] }],
+    ["allergies: peanuts and soy", { allergens: ["peanut", "soy"] }],
+    ["anaphylactic to cashews", { allergens: ["tree_nut"] }],
+    ["keep the peanuts away", { allergens: ["peanut"] }],
+    ["remove the peanuts", { allergens: ["peanut"] }],
+    ["zero nuts", { allergens: ["peanut", "tree_nut"] }],
+    ["no meat", { allergens: ["meat"] }],
+    ["no chicken or egg", { allergens: ["egg"] }],
+    ["allergic to chicken", { allergens: ["meat"] }],
+    // Looks like a question or a denial, but still asks to be protected.
+    ["can you find something without nuts?", { allergens: ["peanut", "tree_nut"] }],
+    ["is there anything without dairy?", { allergens: ["dairy"] }],
+    ["do you have gluten free food?", { allergens: ["gluten"] }],
+    ["is this nut free? my son is allergic", { allergens: ["peanut", "tree_nut"] }],
+    ["is it spicy, and no peanuts?", { allergens: ["peanut"] }],
+    ["is that ok with no egg please?", { allergens: ["egg"] }],
+    ["if it is not nut free, skip it", { allergens: ["peanut", "tree_nut"] }],
+    ["no problem, but no peanuts", { allergens: ["peanut"] }],
+    ["no issues except a nut allergy", { allergens: ["peanut", "tree_nut"] }],
+    // Diets named in chat.
+    ["I am vegan", { allergens: [], diet: "vegan" }],
+    ["vegan lunch please", { allergens: [], diet: "vegan" }],
+    ["main pure veg hoon", { allergens: [], diet: "veg" }],
+    ["I'm not vegan", { allergens: [] }],
+    ["I am not vegetarian", { allergens: [] }],
+    ["a veg biryani", { allergens: [] }],
     // Hindi, in either script.
     ["mujhe moongfali se allergy hai", { allergens: ["peanut"] }],
     ["moongfali allergy", { allergens: ["peanut"] }],
@@ -66,6 +93,17 @@ describe("stated limits and allergens", () => {
     ["अंडा मत डालना", { allergens: ["egg"] }],
     ["मुझे डोसा चाहिए", { allergens: [] }],
     // Not allergies.
+    ["no dairy issues, I love cheese", { allergens: [] }],
+    ["I don't have a nut allergy", { allergens: [] }],
+    ["it doesn't have to be gluten free", { allergens: [] }],
+    ["is this gluten free?", { allergens: [] }],
+    ["it has no nuts, right?", { allergens: [] }],
+    ["does the dosa come without dairy?", { allergens: [] }],
+    ["allergies: none", { allergens: [] }],
+    ["an allergy-friendly place", { allergens: [] }],
+    ["no chicken, mutton instead", { allergens: [] }],
+    ["chicken nahi, mutton chahiye", { allergens: [] }],
+    ["remove the peanut chikki", { allergens: [] }],
     ["I'm not allergic to peanuts", { allergens: [] }],
     ["I am allergic to dust", { allergens: [] }],
     ["I'm allergic to something, not sure what", { allergens: [] }],
@@ -75,6 +113,15 @@ describe("stated limits and allergens", () => {
     ["spicy food makes me sick", { allergens: [] }],
     ["I want peanut chikki", { allergens: [] }],
     // Limits.
+    ["300 max", { allergens: [], max_total: 300 }],
+    ["₹300 or less", { allergens: [], max_total: 300 }],
+    ["less than 1k", { allergens: [], max_total: 1000 }],
+    ["under ₹1.5k", { allergens: [], max_total: 1500 }],
+    ["not more than 2 thousand", { allergens: [], max_total: 2000 }],
+    ["between 200 and 400", { allergens: [], max_total: 400 }],
+    ["30 minutes max", { allergens: [], max_eta_minutes: 30 }],
+    ["30 minutes or less", { allergens: [], max_eta_minutes: 30 }],
+    ["around 300", { allergens: [] }],
     ["no more than 400", { allergens: [], max_total: 400 }],
     ["keep it to 400 please", { allergens: [], max_total: 400 }],
     ["raise the budget to 600", { allergens: [], max_total: 600 }],
