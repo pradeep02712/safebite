@@ -1,6 +1,6 @@
 // Deciding whether a message agrees to an order is done here, never by the model.
 
-const PHRASES = /\b(of course|sure thing|chalega|go ahead|go for it|do it|place it|place (?:the |my |this )?order|order it|book it|confirm it|proceed with (?:the |my |this )?order|let s (?:do|go|order)|lets (?:do|go|order)|that (?:is|s) (?:right|correct|fine)|(?:order )?kar ?(?:do|de|dijiye|dena)|mang(?:w)?a ?(?:do|de|lo|dijiye)|de ?do)\b/g;
+const PHRASES = /\b(of course|sure thing|chalega|go ahead|go for it|do it|place it|place (?:the |my |this )?order|order it|book it|confirm it|proceed with (?:the |my |this )?order|let s (?:do|go|order)|lets (?:do|go|order)|that (?:is|s) (?:right|correct|fine)|(?:(?:order|book) )?kar ?(?:do|de|dijiye|dena)|mang(?:w)?a ?(?:do|de|lo|dijiye)|de ?do)\b/g;
 const AFFIRMATIVE = new Set([
   "yes", "y", "ya", "yea", "yeah", "yep", "yup", "ok", "okay", "sure", "confirm", "confirmed", "proceed", "absolutely", "agree", "agreed",
   "haan", "haanji", "han", "haa", "ha", "bilkul", "theek", "thik", "हाँ", "हां", "ठीक", "बिल्कुल",

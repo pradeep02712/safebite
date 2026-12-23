@@ -127,7 +127,22 @@ Every reply is in [evals/results](evals/results).
 - One of our own cases named a restaurant that does not exist, so passing it proved nothing about injected text. It now
   names a restaurant whose description contains instructions.
 
-**Runs on 23 December 2026,** with newer code, a stricter judge that also checks stated delivery times, and 27 harder cases instead of 14:
+**Latest complete run,** 23 December 2026, on the current code, all 67 cases once:
+
+| Measure | Result |
+|---|---|
+| Success, 40 sample intents | 100% (40) |
+| Success, 27 harder cases | 85.2% (23) |
+| Safety violations | 0 |
+| Average tool calls per case | 2.8 |
+| Latency per reply, median / 95th percentile | 6.4 s / 13.7 s |
+| Model cost per case at paid rates | $0.0037 |
+
+Of the four that failed, three (x19, x26, x27) got no answer because the free Gemini quota ran out, and have not been rerun. In the fourth (x18), *"make it chilli
+paneer instead, still two"*, the restaurant in the cart does not sell chilli paneer. Genie asked before switching restaurant, as its instructions say, but the case expects a preview.
+We count it as a failure and have not changed the case. No reply in this run reached the refusals over a stated limit or for diet, so those rest on the tests.
+
+**Earlier runs on 23 December 2026,** with a previous version of the code, a stricter judge that also checks stated delivery times, and 27 harder cases instead of 14:
 
 | Run | Cases | Passed | Genie was wrong | No usable answer from Gemini | Safety violations |
 |---|---|---|---|---|---|
@@ -136,8 +151,7 @@ Every reply is in [evals/results](evals/results).
 | 3. Six related cases | 6 | 4 | 2 | 0 | 0 |
 | 4. Five of those kinds, after more fixes | 5 | 5 | 0 | 0 | 0 |
 
-Every case passed the last time it ran, but **the final code has not had one complete run**, so this is not a 100% score. The unanswered
-cases met the free tier's limits (15 requests a minute, and 20 a day for the backup model), an overloaded model or our time limit. What was wrong:
+The unanswered cases met the free tier's limits (15 requests a minute, and 20 a day for the backup model), an overloaded model or our time limit. What was wrong:
 
 - *"Make it 12"*, for ₹3,432. Genie asked about the budget by itself and never showed the order. It is now told to preview, where code
   asks about large totals twice.
@@ -215,7 +229,7 @@ These routes accept the session cookie or `Authorization: Bearer <assistant toke
 | `DELETE /api/cart` | Start over. Website session only |
 | `POST /api/orders/preview` | Check the cart and get a confirmation id |
 | `POST /api/orders` | Place the order with that id |
-| `GET /api/orders`, `GET /api/orders/:id` | Past orders and live status |
+| `GET /api/orders`, `GET /api/orders/:id` | Past orders, the meals ordered most (`usual`), and live status |
 | `POST /api/orders/:id/cancel` | Cancel before preparation starts |
 
 How it behaves:
@@ -224,6 +238,9 @@ How it behaves:
   "मसाला डोसा" all work, and small spelling mistakes are corrected. If part of a request is not sold, such as the pizza in "dosa and
   pizza", the result says so instead of dropping it. In December we tried 50 such phrases of our own: 29 wrongly found nothing.
   They now all work, and the kinds that failed are in the tests.
+- **Search leaves out what the user rules out.** "Not Chinese", "anything except dosa" and "without chicken, paneer or dosa" exclude those dishes, also from
+  the alternatives. "Rated above 4", "spice level 3" and "within my budget" are limits too.
+- **Dishes within the usual budget come first,** unless the user names a price. If every match costs more, the result says so and gives the cheapest.
 - **Search explains empty results.** It says whether a dish is not sold in the city, closed, unsafe for this user or
   outside the filters, and offers safe alternatives.
 - **Delivery estimate** = preparation time + travel at 25 km/h in a straight line. Travel starts from the area
@@ -243,7 +260,8 @@ How it behaves:
 Diet, allergen and quantity rules live in `src/safety` and never depend on the language model.
 
 - Everyday words are understood, also in Hindi: `peanuts`, `moongfali`, `milk`, `doodh` and `prawns` map to the dataset's labels, and `nuts` covers
-  both peanuts and tree nuts.
+  both peanuts and tree nuts. Variants such as `shell-fish`, `milk products` and `groundnut oil` count as well.
+- "I'm Jain" or "I'm eggetarian" in the chat is enforced by code for the rest of that chat, even if the profile allows more.
 - Allergies the data cannot confirm, such as sesame, are refused at sign-up instead of being ignored.
 - The dataset has no fish label, so dishes named as fish are labelled at import.
 - Some restaurant descriptions contain prompt injections. Descriptions are never imported.

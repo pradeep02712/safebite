@@ -1,3 +1,4 @@
+import { isTaste } from "../safety/allergens.ts";
 import { checkDish, type DishFacts } from "../safety/policy.ts";
 import { distanceKm, etaMinutes } from "./delivery.ts";
 import { CommerceError } from "./errors.ts";
@@ -90,10 +91,11 @@ const SORT = {
 const baseName = (name: string) => name.replace(/ \((Regular|Large|Combo|Special)\)$/, "");
 
 /** Words that describe a kind of food without being in any name. */
-const MEANS_CUISINE: Record<string, string> = { sweet: "dessert", meetha: "dessert" };
+const MEANS_CUISINE: Record<string, string> = { sweet: "dessert", meetha: "dessert", calorie: "healthy" };
+const CHAAT = /chaat|bhel puri|pani puri|dabeli|pav bhaji|vada pav/i;
 const CURRY = /curry|butter|makhani|kadai|rogan|chettinad|crab masala/i;
 const STARTER = /chilli paneer|manchurian|fish fry|kathi roll|tikka|medu vada|grilled/i;
-const MEANS_DISHES: Record<string, RegExp> = { curry: CURRY, currie: CURRY, gravy: CURRY, sabzi: CURRY, starter: STARTER, appetizer: STARTER, appetiser: STARTER };
+const MEANS_DISHES: Record<string, RegExp> = { curry: CURRY, currie: CURRY, gravy: CURRY, sabzi: CURRY, starter: STARTER, appetizer: STARTER, appetiser: STARTER, chaat: CHAAT };
 
 const isFoodWord = (term: string, dishWords: string[]) =>
   Object.hasOwn(MEANS_CUISINE, term) || Object.hasOwn(MEANS_DISHES, term) || termMatches(term, dishWords);
@@ -135,7 +137,8 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
   const filters = {
     ...asGiven,
     // Of two limits the tighter one holds. For taste, an explicit filter is the assistant's considered reading.
-    max_price: Math.min(asGiven.max_price ?? Infinity, said.max_price ?? Infinity),
+    max_price: Math.min(asGiven.max_price ?? Infinity, said.max_price ?? Infinity, (said.within_budget ? person.budget : null) ?? Infinity),
+    min_rating: Math.max(asGiven.min_rating ?? 0, said.min_rating ?? 0),
     max_eta_minutes: Math.min(asGiven.max_eta_minutes ?? Infinity, said.max_eta_minutes ?? Infinity),
     ...(asGiven.min_spice === undefined && asGiven.max_spice === undefined && { min_spice: said.min_spice, max_spice: said.max_spice }),
   };
@@ -147,7 +150,7 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
   const all = rows.map((r) => ({ ...r, eta_minutes: etaMinutes(r.prep_minutes, r, shopper.destination) }));
   type Dish = (typeof all)[number];
 
-  const { dishWords, allWords } = said.wanted.length > 0 ? await vocabulary(db) : { dishWords: [], allWords: [] };
+  const { dishWords, allWords } = said.wanted.length + said.leave_out.length > 0 ? await vocabulary(db) : { dishWords: [], allWords: [] };
   const isKnown = (t: string) => isFoodWord(t, dishWords) || termMatches(t, allWords);
   const wanted: string[][] = [];
   for (const part of said.wanted) {
@@ -158,10 +161,13 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
     else wanted.push(terms);
   }
   const terms = wanted.flat();
+  const leftOut = said.leave_out.map((l) => ({ ...l, sold: l.terms.length > 0 && l.terms.every(isKnown) }));
+  const isLeftOut = leftOut.filter((l) => l.sold).map((l) => textMatcher(l.terms, dishWords));
   const matchers = wanted.map((part) => textMatcher(part, dishWords));
   const matchesTerms = (d: Dish) => matchers.length === 0 || matchers.some((matches) => matches(d));
   const cuisineTerms = searchTerms(filters.cuisine ?? "");
-  const isKind = (d: Dish) => (!said.kind || d.veg_type === said.kind) && (!said.jain || (d.veg_type === "veg" && d.jain_friendly));
+  /** True for everything the words allow, whichever dish is meant. Alternatives must pass it too. */
+  const isKind = (d: Dish) => !isLeftOut.some((matches) => matches(d)) && (!said.kind || d.veg_type === said.kind) && (!said.jain || (d.veg_type === "veg" && d.jain_friendly));
   const matchesText = (d: Dish) =>
     matchesTerms(d) &&
     isKind(d) &&
@@ -171,30 +177,41 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
     (!filters.veg_only || d.veg_type === "veg") &&
     d.price <= filters.max_price &&
     d.price >= (said.min_price ?? 0) &&
-    d.restaurant_rating >= (filters.min_rating ?? 0) &&
+    d.restaurant_rating >= filters.min_rating &&
     d.eta_minutes <= filters.max_eta_minutes &&
     d.spice_level >= (filters.min_spice ?? 0) &&
     d.spice_level <= (filters.max_spice ?? 5);
+
+  // The usual budget is not a limit, because the user may go over it, but nothing dearer comes first unless a price was named.
+  const usual = filters.max_price === Infinity ? (shopper.budget ?? Infinity) : Infinity;
+  const affordableFirst = (order: (a: Dish, b: Dish) => number) => (a: Dish, b: Dish) => Number(a.price > usual) - Number(b.price > usual) || order(a, b);
 
   // Narrowed one rule at a time, so an empty result can say which rule emptied it.
   const asked = all.filter(matchesText);
   const open = asked.filter((d) => d.is_open);
   const safe = open.filter(isSafe);
-  const matches = safe.filter(passesFilters).sort(SORT[said.sort ?? "rating"]);
-  const notes = said.uncheckable.length > 0 ? [`Restaurants give no data on ${said.uncheckable.join(", ")}, so that could not be checked. Tell the user.`] : [];
+  const matches = safe.filter(passesFilters).sort(affordableFirst(SORT[said.sort ?? "rating"]));
+  const uncheckable = leftOut.filter((l) => l.explicit && (!l.sold || isTaste(l.thing))).map((l) => l.thing);
+  const notes = uncheckable.length > 0 ? [`Restaurants give no data on ${uncheckable.join(", ")}, so that could not be checked. Tell the user.`] : [];
 
   if (matches.length > 0) {
     const missing = wanted.filter((_, i) => !matches.some(matchers[i]!)).map((part) => part.join(" "));
     if (missing.length > 0) notes.unshift(`Nothing suitable was found for: ${missing.join(", ")}. Tell the user, and do not offer these dishes as if they were that.`);
+    const restaurants = groupByRestaurant(matches, shopper, matchers, said.together).slice(0, filters.limit ?? 5);
+    if (matches[0]!.price > usual) {
+      notes.push(`Every match costs more than the user's usual budget of ₹${usual}. The cheapest is ₹${Math.min(...matches.map((d) => d.price))}. Tell the user.`);
+    } else if (restaurants.some((r) => r.top_dishes.some((d) => d.price > usual))) {
+      notes.push(`Dishes above ₹${usual} are over the user's usual budget.`);
+    }
     return {
       city: shopper.city,
       delivers_to_you: !shopper.browsing,
-      restaurants: groupByRestaurant(matches, shopper, matchers, said.together).slice(0, filters.limit ?? 5),
+      restaurants,
       ...(notes.length > 0 && { note: notes.join(" ") }),
     };
   }
 
-  const elsewhere = all.filter((d) => d.is_open && isSafe(d) && isKind(d) && passesFilters(d)).sort(byRating);
+  const elsewhere = all.filter((d) => d.is_open && isSafe(d) && isKind(d) && passesFilters(d)).sort(affordableFirst(byRating));
   const askedCuisines = new Set(asked.map((d) => d.cuisine));
   let reason: NoMatchReason;
   let message: string;
@@ -202,7 +219,7 @@ export async function searchRestaurants(db: Db, person: Shopper, asGiven: Search
   if (asked.length === 0) {
     reason = "NOT_SOLD_IN_CITY";
     const unknown = terms.filter((t) => !isKnown(t));
-    message = unknown.length > 0 ? `No restaurant in ${shopper.city} lists "${unknown.join(" ")}".` : `No restaurant in ${shopper.city} matches this request.`;
+    message = unknown.length > 0 ? `No restaurant in ${shopper.city} lists "${unknown.join(" ")}".` : `No restaurant in ${shopper.city} ${terms.length + cuisineTerms.length > 0 ? `has a match for "${[...terms, ...cuisineTerms].join(" ")}"` : "matches this request"}.`;
     options = closestFirst(elsewhere, terms.filter((t) => isFoodWord(t, dishWords)).map((t) => textMatcher([t], dishWords)));
   } else if (open.length === 0) {
     reason = "CLOSED";

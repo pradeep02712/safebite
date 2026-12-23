@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type Cart, type Group, type Order, type SavedChat, type User } from "./api.ts";
+import { api, ApiError, type Cart, type Group, type Order, type SavedChat, type User, type UsualOrder } from "./api.ts";
 import { Chat } from "./Chat.tsx";
 import { Join } from "./Join.tsx";
 import { placeName } from "./ProfileFields.tsx";
@@ -40,6 +40,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   const [saved, setSaved] = useState<SavedChat>();
   const [cart, setCart] = useState<Cart>();
   const [order, setOrder] = useState<Order | null>(null);
+  const [usual, setUsual] = useState<UsualOrder | null>(null);
   const [mentioned, setMentioned] = useState<string[]>([]);
   const [group, setGroup] = useState<Group | null>(null);
   const [problem, setProblem] = useState("");
@@ -51,14 +52,15 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
 
   const refresh = useCallback(async () => {
     try {
-      const [cart, { orders }, { group }, { mentioned }] = await Promise.all([
+      const [cart, { orders, usual }, { group }, { mentioned }] = await Promise.all([
         api<Cart>("GET", "/cart"),
-        api<{ orders: Order[] }>("GET", "/orders"),
+        api<{ orders: Order[]; usual: UsualOrder | null }>("GET", "/orders"),
         api<{ group: Group | null }>("GET", "/group"),
         api<{ mentioned: string[] }>("GET", "/avoiding"),
       ]);
       setCart(cart);
       setOrder(orders[0] ?? null);
+      setUsual(usual);
       setGroup(group);
       setMentioned(mentioned);
       setProblem("");
@@ -121,7 +123,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
       </Brand>
       <main inert={open}>
         <h1 className="sr-only">Chat with Genie</h1>
-        {saved ? <Chat saved={saved} user={user} cart={cart} order={order} mentioned={mentioned} ask={ask} onChange={refresh} />
+        {saved ? <Chat saved={saved} user={user} cart={cart} order={order} usual={usual} mentioned={mentioned} ask={ask} onChange={refresh} />
           : chatProblem ? <div className="page"><Problem message={chatProblem} retry={loadChat} /></div>
           : <div className="page"><Skeleton lines={4} label="Loading your chat" /></div>}
       </main>

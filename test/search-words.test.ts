@@ -180,10 +180,34 @@ describe.concurrent("everyday phrases", () => {
     ["dosa not more than 300", 0, 300],
     ["300 ke andar dosa", 0, 300],
     ["dosa under 0.3k", 0, 300],
+    ["dosa under three hundred", 0, 300],
+    ["dosa 300 tak", 0, 300],
   ])("reads the price in %s", async (query, least, most) => {
     const found = dishes(await search({}, { query }));
     expect(found.length).toBeGreaterThan(0);
     expect(found.every((d) => d.price >= least && d.price <= most)).toBe(true);
+  });
+
+  it("reads ratings and spice levels", async () => {
+    for (const query of ["rated above 4", "a restaurant rated 4+", "4 star restaurant", "rating 4 or more"]) {
+      const { restaurants } = await search({}, { query });
+      expect(restaurants.length, query).toBeGreaterThan(0);
+      expect(restaurants.every((r) => r.rating >= 4), query).toBe(true);
+    }
+    const levels = async (query: string) => new Set(dishes(await search({}, { query })).map((d) => d.spice_level));
+    expect(Math.min(...(await levels("spice level 4 or more")))).toBe(4);
+    expect(Math.max(...(await levels("spice level 1 or less")))).toBeLessThanOrEqual(1);
+    expect([...(await levels("spice level 3"))]).toEqual([3]);
+  });
+
+  it("finds street food when asked for chaat", async () => {
+    const found = names(await search({}, { query: "peanut free chaat" }));
+    expect(found.length).toBeGreaterThan(0);
+    for (const name of found) expect(name).toMatch(/Pani Puri|Pav Bhaji|Chaat/);
+  });
+
+  it.each(["dinner for two under 500 total", "open now south indian", "extra spicy chicken", "kids friendly not spicy", "shudh shakahari khana"])("finds something for %s", async (query) => {
+    expect(names(await search({}, { query })).length).toBeGreaterThan(0);
   });
 
   it("treats a dish named for comparison as a comparison", async () => {
@@ -199,7 +223,50 @@ describe.concurrent("everyday phrases", () => {
   });
 });
 
+describe.concurrent("the usual budget", () => {
+  const dishes = (r: Found) => r.restaurants.flatMap((x) => x.top_dishes);
+
+  it("puts dishes within it first, and says when none are", async () => {
+    const any = await search({ budget: 200 }, { limit: 5 });
+    expect(dishes(any)[0]!.price).toBeLessThanOrEqual(200);
+    const dear = await search({ budget: 200 }, { query: "dosa" });
+    expect(dishes(dear).length).toBeGreaterThan(0);
+    expect(dear.note).toMatch(/Every match costs more than the user's usual budget of ₹200\. The cheapest is ₹272/);
+    expect((await search({ budget: 5000 }, { query: "dosa" })).note).toBeUndefined();
+  });
+
+  it("gives way to a price the user names, and is a limit when they ask for it", async () => {
+    expect((await search({ budget: 200 }, { query: "dosa under 300" })).note).toBeUndefined();
+    const within = dishes(await search({ budget: 200 }, { query: "something within my budget" }));
+    expect(within.length).toBeGreaterThan(0);
+    expect(within.every((d) => d.price <= 200)).toBe(true);
+    expect((await search({ budget: 200 }, { query: "dosa within my budget" })).no_match!.reason).toBe("OUTSIDE_FILTERS");
+    expect(dishes(await search({ budget: 200 }, { query: "dosa, my budget is 300" })).every((d) => d.price <= 300)).toBe(true);
+  });
+});
+
 describe.concurrent("things to leave out", () => {
+  it.each([
+    ["not chinese food please", /Rice|Noodles|Manchurian|Kung Pao|Chilli Paneer/],
+    ["anything except dosa", /Dosa/],
+    ["chicken but not kathi roll", /Kathi Roll/],
+    ["I don't want dosa or idli", /Dosa|Idli/],
+    ["something without paneer or chicken", /Paneer|Chicken/],
+    ["without chicken, paneer or dosa", /Chicken|Paneer|Dosa/],
+    ["no dosa please", /Dosa/],
+  ])("%s", async (query, unwanted) => {
+    const found = names(await search({}, { query }));
+    expect(found.length).toBeGreaterThan(0);
+    for (const name of found) expect(name).not.toMatch(unwanted);
+  });
+
+  it("says so when a disliked food cannot be checked, but not for every 'not'", async () => {
+    expect((await search({}, { query: "I hate mushrooms, give me paneer" })).note).toContain("mushroom");
+    const unsure = await search({}, { query: "not sure, some paneer" });
+    expect(names(unsure).every((n) => n.includes("Paneer"))).toBe(true);
+    expect(unsure.note).toBeUndefined();
+  });
+
   const facts = async (r: Found) =>
     (await pool.query("select name, veg_type, jain_friendly, allergens from dishes where id = any($1)", [
       [...r.restaurants.flatMap((x) => x.top_dishes), ...(r.no_match?.alternatives ?? [])].map((d) => d.dish_id),

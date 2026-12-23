@@ -49,7 +49,7 @@ export function basicSearch({ restaurants, no_match, note }: SearchResult, hingl
     const found = hinglish
       ? "Ye dishes aapke shabdon se milti hain aur aapke food rules ke hisaab se hain. Add dabaiye, phir Review order."
       : "These match your words and fit your food rules. Press Add on one, then Review order.";
-    return note ? `${found} ${note.replace(/ Tell the user.*?(?:\.|$)/g, "")}` : found;
+    return note ? `${found} ${note.replace(/ Tell the user.*?(?:\.|$)/g, "").replaceAll("the user's", "your")}` : found;
   }
   const why = no_match!.message.replace(/ Tell the user.*$/, "").replace("this user's", "your");
   if (no_match!.alternatives.length === 0) return why;

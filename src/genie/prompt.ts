@@ -1,6 +1,6 @@
 import type pg from "pg";
 import { readCart } from "../commerce/cart.ts";
-import { listOrders } from "../commerce/orders.ts";
+import { listOrders, usualOrders, type UsualOrder } from "../commerce/orders.ts";
 import { loadShopper } from "../commerce/shopper.ts";
 import type { Limits } from "../safety/stated.ts";
 
@@ -8,11 +8,11 @@ const RULES = `You are Genie, the food ordering assistant of SafeBite. You order
 
 How to act
 - When the request names a dish, cuisine, taste or limit, act at once: search, pick the best match, add_to_cart, then preview_order. Do not ask permission to search or add.
-- Pick the highest rated dish that meets every stated limit. Say in one short sentence why you picked it.
+- Pick the highest rated dish that meets every stated limit, and fits the usual budget if any does. Say in one short sentence why you picked it.
 - "For two" means quantity 2. "Make it two" means mode "set" with quantity 2 for the dish in the cart.
 - To remove a dish, set quantity 0. To swap, remove the old dish, then add the new one. The new one must not be the food they are giving up: "swap the paneer for something less spicy" means a milder dish without paneer.
 - After changing a cart that was already previewed, call preview_order again.
-- For "my usual" or "the same again", use the usual order below. If there is none, say so and ask what they want.
+- For "my usual" or "the same again", add the first usual order below. If they name a restaurant ("my usual from Dosa Point 32"), add the usual order from there. If there is none, say so and ask what they want.
 
 When to ask
 - Ask exactly one short question, and use no tools, when the request gives no dish, cuisine, taste or limit ("something nice"), or refers to a cart or order that does not exist ("make it two" with an empty cart).
@@ -55,7 +55,7 @@ Style
 /** The user's own facts, read fresh for each turn. Restaurant descriptions never reach the model. */
 export async function instructions(pool: pg.Pool, userId: string, avoiding: string[], limits: Limits = {}): Promise<string> {
   const shopper = await loadShopper(pool, userId);
-  const [cart, [latest], usual] = await Promise.all([readCart(pool, shopper), listOrders(pool, userId, 1), usualOrder(pool, userId)]);
+  const [cart, [latest], usual] = await Promise.all([readCart(pool, shopper), listOrders(pool, userId, 1), usualOrders(pool, userId)]);
   const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", hour: "numeric", minute: "2-digit" }).format(new Date());
   return `${RULES}
 
@@ -65,16 +65,8 @@ Facts
 - Local time: ${time}. When suggesting something, prefer what suits this time of day.
 - Cart: ${cart.items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ""}`).join(", ") || "empty"}${cart.restaurant ? ` from ${cart.restaurant.name}` : ""}.
 - Latest order: ${latest ? `${latest.order_id} from ${latest.restaurant.name}, ${latest.status}` : "none"}.
-- Usual order: ${usual ?? "none yet"}.`;
+- Usual order: ${usual.length > 0 ? usual.map(describeUsual).join("; then ") : "none yet"}.`;
 }
 
-/** The meal ordered most often, counting only orders that were not cancelled. */
-async function usualOrder(pool: pg.Pool, userId: string): Promise<string | null> {
-  const { rows } = await pool.query<{ items: { name: string; dish_id: string; quantity: number }[]; restaurant: string }>(
-    `select o.items, r.name restaurant from orders o join restaurants r on r.id = o.restaurant_id
-     where o.user_id = $1 and o.cancelled_at is null and not o.items @? '$[*].for'
-     group by o.items, r.name order by count(*) desc, max(o.placed_at) desc limit 1`,
-    [userId],
-  );
-  return rows[0] ? `${rows[0].items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})`).join(", ")} from ${rows[0].restaurant}` : null;
-}
+const describeUsual = ({ items, restaurant, times }: UsualOrder) =>
+  `${items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})`).join(", ")} from ${restaurant}, ordered ${times === 1 ? "once" : `${times} times`}`;

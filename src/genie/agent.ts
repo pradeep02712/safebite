@@ -5,7 +5,7 @@ import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
 import { MAX_QUERY } from "../commerce/schemas.ts";
 import { loadShopper } from "../commerce/shopper.ts";
-import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace } from "./chat-store.ts";
+import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace, type Turn } from "./chat-store.ts";
 import { isPlainYes, isUnclear } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
@@ -54,7 +54,7 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
   const chat = await loadChat(deps.pool, userId);
   const tools = await connectTools(deps.pool, userId, deps);
   try {
-    const turn = new TurnState(tools, input.message, emit, chat.turns.at(-1)?.user);
+    const turn = new TurnState(tools, input.message, emit, lastWords(chat.turns));
     const stated = readStated(input.message);
     const avoiding = [...new Set([...chat.avoiding, ...stated.allergens, ...(stated.diet ? impliedByDiet(stated, (await loadShopper(deps.pool, userId)).diet) : [])])];
     // At once, so it also covers what is already in the cart and what the user adds by hand.
@@ -117,7 +117,7 @@ export async function answerWithoutModel(deps: GenieDeps, userId: string, messag
   const chat = await loadChat(deps.pool, userId);
   const tools = await connectTools(deps.pool, userId, deps);
   try {
-    const turn = new TurnState(tools, message, emit, chat.turns.at(-1)?.user);
+    const turn = new TurnState(tools, message, emit, lastWords(chat.turns));
     if (CHECKOUT.test(message.trim())) await previewAgain(turn, chat.limits);
     else if (ABOUT_AN_ORDER.test(message)) turn.say(wording.basicOrderHelp(turn.hinglish));
     else if (EDIT.test(message.trim())) turn.say(wording.basicEdit(turn.hinglish));
@@ -143,6 +143,9 @@ function refusedLimits(last: Reply | undefined): (keyof Limits)[] {
   const refusal = last.tools.findLast((t) => t.name === "preview_order")?.refusal ?? "";
   return refusal.startsWith("OVER_LIMIT") ? ["max_total"] : refusal.startsWith("TOO_SLOW") ? ["max_eta_minutes"] : [];
 }
+
+/** The latest message with a language of its own. A large order is confirmed twice, so it may be further back than one. */
+const lastWords = (turns: Turn[]): string | undefined => turns.findLast((t) => !isPlainYes(t.user) && !isUnclear(t.user))?.user;
 
 class TurnState {
   text = "";

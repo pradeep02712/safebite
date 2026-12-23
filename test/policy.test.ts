@@ -42,6 +42,7 @@ describe("allergen rules", () => {
   it.each([
     ["Peanuts", ["peanut"]], ["groundnut", ["peanut"]], ["milk", ["dairy"]], ["tree nuts", ["tree_nut"]], ["Tree-Nut", ["tree_nut"]],
     ["cashews", ["tree_nut"]], ["nuts", ["peanut", "tree_nut"]], ["eggs", ["egg"]], ["PRAWNS", ["shellfish"]], ["seafood", ["shellfish", "fish"]], ["wheat", ["gluten"]],
+    ["Shell-fish", ["shellfish"]], ["sea food", ["shellfish", "fish"]], ["crustaceans", ["shellfish"]], ["Milk products", ["dairy"]], ["groundnut oil", ["peanut"]], ["peanut butter", ["peanut"]], ["wheat/gluten", ["gluten"]], ["milk and egg", ["dairy", "egg"]],
   ])("understands %s", (term, labels) => {
     expect(parseAllergens([term])).toEqual({ known: labels, unknown: [] });
     for (const label of labels) expect(codes("nonveg", [term], dish({ allergens: [label] }))).toEqual(["ALLERGEN_CONFLICT"]);
@@ -51,6 +52,15 @@ describe("allergen rules", () => {
     const [violation] = checkDish({ diet: "nonveg", allergens: ["Sesame"] }, dish());
     expect(violation).toMatchObject({ code: "ALLERGEN_UNVERIFIABLE", message: expect.stringContaining("sesame") });
     expect(codes("nonveg", ["constructor"], dish())).toEqual(["ALLERGEN_UNVERIFIABLE"]);
+  });
+
+  it("keeps a term whole when only part of it is known, so that it still blocks", () => {
+    expect(parseAllergens(["milk/sesame"])).toEqual({ known: [], unknown: ["milk/sesame"] });
+  });
+
+  it("blocks everything that is not Jain for someone who says they are", () => {
+    expect(codes("nonveg", ["non_jain"], dish())).toEqual([]);
+    for (const d of [dish({ jain_friendly: false }), dish({ veg_type: "egg" }), dish({ veg_type: "nonveg" })]) expect(codes("nonveg", ["non_jain"], d)).toEqual(["DIET_CONFLICT"]);
   });
 
   it("ignores blank entries and reports every reason at once", () => {

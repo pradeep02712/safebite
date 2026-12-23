@@ -27,6 +27,11 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 | "Onion" sent as an allergen blocked every dish, with no way back for an assistant | The same check | Tastes are refused for one call and not remembered |
 | "Avoid peanuts, rice" in a search returned peanut dishes for a user with no saved allergy, although the chat understood it | Sending the same allergy in many wordings to the live server | Chat and search share one reader, tested with those wordings |
 | "No peanuts, paneer tikka" blocked all dairy | Testing that shared reader | After a comma, a dish name is read as the dish wanted |
+| Search ignored the usual budget, and "not Chinese" returned Chinese food | Judging the finished project against the brief, with everyday phrases sent to the MCP tools | Affordable dishes come first, and ruled-out dishes are left out |
+| "Shell-fish" or "milk products" sent as an allergen blocked every dish | The same check | More spellings are understood. Unknown foods still block |
+| "I'm Jain" in the chat was left to the model | The same check | Code enforces it, as it already did for "I'm vegetarian" |
+| "Without paneer or chicken" searched for chicken | A new test for that wording | Each food in such a list is left out |
+| The quantity buttons covered the dish name in a narrow cart | Using the app in a browser at tablet and phone width | The row now takes two lines there |
 
 ## How to check the claims
 

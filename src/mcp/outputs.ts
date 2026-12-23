@@ -31,7 +31,7 @@ export const searchOutput = z.object({
       top_dishes: z.array(dish),
     }),
   ),
-  note: z.string().optional().describe("A part of the request these results do not cover. Tell the user."),
+  note: z.string().optional().describe("What the user should know about these results, such as a part of the request they do not cover."),
   avoiding: z.array(z.string()).optional().describe("Allergens avoided in this search and for the cart."),
   no_match: z
     .object({

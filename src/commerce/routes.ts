@@ -6,7 +6,7 @@ import { fail, parseInput, readBody } from "../http.ts";
 import { changeCart, clearCart, viewCart } from "./cart.ts";
 import { getMenu, searchRestaurants } from "./catalogue.ts";
 import { CommerceError, type CommerceErrorCode } from "./errors.ts";
-import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder } from "./orders.ts";
+import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder, usualOrders } from "./orders.ts";
 import { cartChangeSchema, placeOrderSchema, previewSchema, searchSchema } from "./schemas.ts";
 import { loadShopper } from "./shopper.ts";
 
@@ -73,7 +73,10 @@ export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number } =
     return c.json(await placeOrder(db, c.get("userId"), body.data, options.stageSeconds), 201);
   });
 
-  app.get("/orders", user, async (c) => c.json({ orders: await listOrders(db, c.get("userId")) }));
+  app.get("/orders", user, async (c) => {
+    const [orders, [usual]] = await Promise.all([listOrders(db, c.get("userId")), usualOrders(db, c.get("userId"), 1)]);
+    return c.json({ orders, usual: usual ?? null });
+  });
   app.get("/orders/:id", user, async (c) => c.json(await trackOrder(db, c.get("userId"), c.req.param("id"))));
   app.post("/orders/:id/cancel", user, async (c) => c.json(await cancelOrder(db, c.get("userId"), c.req.param("id"))));
 

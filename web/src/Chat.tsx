@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, chat, type Cart, type Order, type Preview, type Reply, type SavedChat, type ToolTrace, type User } from "./api.ts";
+import { api, chat, type Cart, type Order, type Preview, type Reply, type SavedChat, type ToolTrace, type User, type UsualOrder } from "./api.ts";
 import { DishArt, DishName } from "./Bill.tsx";
 import { Mark } from "./marks.tsx";
-import { describeRules, label, markFor } from "./ProfileFields.tsx";
+import { describeRules, checkedFor, label, markFor } from "./ProfileFields.tsx";
 import { Shelf, Start } from "./Shelf.tsx";
 import { isFinished, NOW, STAGES } from "./stages.ts";
 import { suggestionFor } from "./time-of-day.ts";
@@ -46,6 +46,8 @@ interface Props {
   cart: Cart | undefined;
   /** The latest order, updated as its status changes. */
   order: Order | null;
+  /** The meal this user orders most. */
+  usual: UsualOrder | null;
   /** Allergens named in this chat, on top of the profile. */
   mentioned: string[];
   /** Something to say on the user's behalf, from a button elsewhere on the page. */
@@ -53,7 +55,7 @@ interface Props {
   onChange: () => Promise<void>;
 }
 
-export function Chat({ saved, user, cart, order, mentioned, ask, onChange }: Props) {
+export function Chat({ saved, user, cart, order, usual, mentioned, ask, onChange }: Props) {
   const [messages, setMessages] = useState<Message[]>(saved.turns);
   const [pending, setPending] = useState(saved.pending);
   const [text, setText] = useState("");
@@ -138,7 +140,7 @@ export function Chat({ saved, user, cart, order, mentioned, ask, onChange }: Pro
         {!saved.online && <p className="notice">Genie has no AI model connected yet. Type a dish and you get a basic search instead.</p>}
         {saved.failing && messages.length === 0 && <p className="notice">Genie's AI is not available right now. Type a dish for a basic search, or add one below. You can still order.</p>}
         {messages.length === 0 && (
-          <Start user={user} examples={examplesFor(user.diet, new Date().getHours())} cart={cart} onChange={onChange} onReview={review} onSay={(t) => void send(t)} />
+          <Start user={user} examples={[...(usual ? [`My usual from ${usual.restaurant}`] : []), ...examplesFor(user.diet, new Date().getHours())]} cart={cart} onChange={onChange} onReview={review} onSay={(t) => void send(t)} />
         )}
         {messages.map((m, i) => {
           const last = i === messages.length - 1;
@@ -267,7 +269,7 @@ function PreviewCard({ preview, active, secondAsk, onConfirm }: { preview: Previ
       <ul className="lines">{cart.items.map((i) => <li key={`${i.dish_id} ${i.for}`}><DishName item={i} count /><span>₹{i.line_total}</span></li>)}</ul>
       <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
       <p className="small">About {cart.eta_minutes} minutes to {preview.address}</p>
-      {cart.avoiding.length > 0 && <p className="safe">Checked: no {cart.avoiding.map((a) => a.replace("_", " ")).join(", no ")} listed</p>}
+      {cart.avoiding.length > 0 && <p className="safe">Checked: {checkedFor(cart.avoiding)}</p>}
       {active && <button className="primary" onClick={() => onConfirm("Yes, place it")}>{secondAsk ? `Yes, pay exactly ₹${cart.total}` : `Place order for ₹${cart.total}`}</button>}
     </div>
   );

@@ -11,8 +11,8 @@ export interface Limits {
 /** What the user's own words fix. Applied by code, so it holds even if the model forgets to pass it on. */
 export interface Stated extends Limits {
   allergens: string[];
-  /** From "I am vegetarian" or "vegan". Says what this person eats, unlike "a veg biryani", which describes a dish. */
-  diet?: "veg" | "vegan";
+  /** From "I am vegetarian", "I'm Jain" or "vegan". Says what this person eats, unlike "a veg biryani", which describes a dish. */
+  diet?: "veg" | "vegan" | "jain" | "eggetarian";
   /** Limits the user took back, for example with "any price". */
   lifted?: (keyof Limits)[];
 }
@@ -50,14 +50,18 @@ const leadingAllergens = (text: string): string[] => readList(text).labels;
 
 // Softer wording. "I don't want egg biryani" turns down a dish, so the allergen must be where the phrase ends.
 const DECLINED =
-  /\b(?:(?:that|which)\s+(?:doesn't|doesnt|does not|don't|dont|do not)\s+(?:contain|have|include)|(?:don't|dont|do not|can't|cant|cannot|can not|never)\s+(?:want|like|need|add|put|use|include|tolerate|touch|digest)|(?:nothing|not anything)\s+(?:with|containing|that has)|sensitive to|react to|reaction to|(?:remove|skip|exclude|leave out|take out|hold|minus)(?: (?:all|the))?)\s+((?:(?:any|the|tree|and|or)\s+)*[a-z]+(?:(?:\s*,\s*|\s+(?:and|or)\s+)(?:any\s+)?(?:tree\s+)?[a-z]+)*)(?=\s*(?:[.,;!?]|$|\s(?:in|on|at|please|pls|because|but|so|as|get|give)\b))/g;
+  /\b(?:(?:that|which)\s+(?:doesn't|doesnt|does not|don't|dont|do not)\s+(?:contain|have|include)|(?:don't|dont|do not|can't|cant|cannot|can not|never)\s+(?:want|like|need|add|put|use|include|tolerate|touch|digest)|(?:nothing|not anything)\s+(?:with|containing|that has)|sensitive to|react(?:s)?(?: [a-z]+ly)? to|reaction to|(?:remove|skip|exclude|leave out|take out|hold|minus)(?: (?:all|the|(?:any|every)thing (?:with|containing)))?)\s+((?:(?:any|the|tree|and|or)\s+)*[a-z]+(?:(?:\s*,\s*|\s+(?:and|or)\s+)(?:any\s+)?(?:tree\s+)?[a-z]+)*)(?=\s*(?:[.,;!?]|$|\s(?:in|on|at|please|pls|because|but|so|as|get|give)\b))/g;
 /** Also names of dishes and ingredients. Not wanting paneer today is a taste, and must not rule out all dairy. */
 const ALSO_A_TASTE = /\b(?:paneer|cheese|butter|ghee|curd|cream|tofu|prawns?|jhinga|shrimps?|crabs?|lobsters?)\b/;
 const KEEP_AWAY = /\bkeep\s+(?:(?:all|any|the)\s+)?((?:tree )?[a-z]+)\s+(?:away|out)\b/g;
-const MAKES_ILL = /\b((?:tree )?[a-z]+)\s+(?:makes?|gives?)\s+me\s+(?:feel\s+)?(?:(?:very|really|so|a)\s+)*(?:sick|ill|unwell|itchy|hives|rash|rashes)\b/g;
+const MAKES_ILL = /\b((?:tree )?[a-z]+)\s+(?:makes?|gives?)\s+me\s+(?:feel\s+)?(?:(?:very|really|so|a)\s+)*(?:sick|ill|unwell|itchy|hives|rash|rashes|break out|swell|vomit|throw up|choke)\b/g;
+/** "Peanuts will kill me", "dairy is a problem for my son", "nuts are off limits". */
+const HARMS =
+  /\b((?:tree )?[a-z]+)\s+(?:(?:will|would|could|can|might)\s+(?:kill|hurt|harm)\s+(?:me|us|him|her|my \w+)|(?:is|are)\s+(?:off[\s-]limits|(?:(?:a|an|very|really|so|not)\s+)*(?:problem|issue|dangerous|deadly|bad|poison|unsafe|safe|good)\s+(?:for|to)\s+(?:me|us|him|her|my \w+)))\b/g;
+const EGGLESS = /\beggless\b/g;
 
 // An allergy named outright. When there is no data on it, it is kept by name, and the safety rules then block.
-const ALLERGIC_TO = /(?<!\bnot )(?<!n't )(?<!\bno longer )\b(?:allergic to|allergy (?:to|of)|intolerant to|anaphyla\w+ (?:to|from|with)|allerg(?:y|ies|ic)(?:\s*:|\s+-\s))\s*(?:(?:all|any|the|both)\s+)*([^.;!?]+)/g;
+const ALLERGIC_TO = /(?<!\bnot )(?<!n't )(?<!\bno longer )\b(?:allergic to|allergy (?:to|of)|intolerant (?:to|of)|anaphyla\w+ (?:to|from|with)|allerg(?:y|ies|ic)(?:\s*:|\s+-\s))\s*(?:(?:all|any|the|both)\s+)*([^.;!?]+)/g;
 const HAS_ALLERGY = /\bha(?:ve|s) an? (?:(?:severe|bad|serious|mild|strong) )?([a-z]+)(?: nut)? allergy\b|\b([a-z]+) (?:se|ki) allergy\b/g;
 const CELIAC = /(?<!\bnot )(?<!\bnot a )(?<!n't )\bco?eliacs?(?: disease)?\b/g;
 const NOT_A_FOOD = new Set(
@@ -67,6 +71,8 @@ const NOT_A_FOOD = new Set(
 
 const I_AM = String.raw`\b(?:i am|i'm|im|we are|we're|(?:i|we) (?:only eat|eat only)|main|mai|hum)\s+(?:(?:a|an|only|pure|strictly|strict|ek)\s+)*`;
 const VEGETARIAN = new RegExp(String.raw`${I_AM}(?:veg|vegetarian|shakahari)\b`);
+const JAIN = new RegExp(String.raw`${I_AM}jain\b`);
+const EGGETARIAN = new RegExp(String.raw`${I_AM}egg(?:e|i)?tarian\b|${I_AM}(?:veg|vegetarian)\b[^.!?]*\beat eggs?\b(?<!(?:don't|dont|not|never) eat eggs?)`);
 const VEGAN = /(?<!\bnot )(?<!\bnot a )(?<!n't )\bvegan\b/;
 
 /**
@@ -114,11 +120,15 @@ function namedAllergies(text: string): { labels: string[]; end: number } {
 }
 
 const AMOUNT =
-  /\b(?:under|below|within|less than|(?:no|not) more than|not (?:over|above)|at most|max|maximum|up ?to|keep it (?:to|at|around)|(?:raise|increase|change|make|set) (?:it|(?:the |my )?(?:budget|limit)) to|budget(?: is| of)?|between\s*(?:₹|rs\.?|inr)?\s*\d{2,6}\s*(?:and|to|-))\s*(?:of\s*)?(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|minute|km|each|per|%))/;
+  /\b(?:under|below|within|less than|(?:no|not) more than|not (?:over|above)|at most|max|maximum|up ?to|keep it (?:to|at|around)|(?:raise|increase|change|make|set) (?:it|(?:the |my )?(?:budget|limit)) to|budget(?: is| of)?|(?:not|don't|dont|never) (?:cross|exceed|go (?:beyond|over|above))|only have|between\s*(?:₹|rs\.?|inr)?\s*\d{2,6}\s*(?:and|to|-))\s*(?:of\s*)?(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|minute|km|each|per|%))/;
 const AMOUNT_FIRST = /(?:₹|\brs\.?|\binr)?\s*\b(\d{2,6})\s*(?:rs\.?|rupees?|rupaye)?\s*(?:max(?:imum)?\b|tops\b|or (?:less|below|under)\b|and (?:below|under)\b)/;
 const AMOUNT_ACCEPTED = /(?:₹|\brs\.?)?\s*\b(\d{2,6})\s*(?:rs|rupees)?\s+is\s+(?:fine|ok|okay|good)\b/;
-const AMOUNT_HINDI = /(?:₹|\brs\.?|\binr)?\s*\b(\d{2,6})\s*(?:₹|rs\.?|rupees?|rupaye)?\s*(?:ke |se )(?:andar|under|kam|neeche)/;
-const MINUTES = /\b(?:in|within|under|below|less than|max|maximum|up ?to)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:max|or less|tops|ke andar|mein|me)\b/;
+const AMOUNT_HINDI = /(?:₹|\brs\.?|\binr)?\s*\b(\d{2,6})\s*(?:₹|rs\.?|rupees?|rupaye)?\s*(?:(?:ke |se )(?:andar|under|kam|neeche)|tak\b)/;
+const AMOUNT_IN_HAND = /\b(?:i|we) have (?:only |just )?(?:₹|rs\.?|inr)?\s*(\d{2,6})\s*(?:rs|rupees|rupaye)\b/;
+/** Nothing costs this little, so "within 20" without a currency means minutes, and "under 20" may mean anything. */
+const LEAST_AMOUNT = 60;
+const CURRENCY = /₹|\brs\b|\binr\b|rupee|rupaye/;
+const MINUTES = /\b(?:in|within|under|below|less than|(?:no|not) more than|max|maximum|up ?to)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:max|or less|tops|ke andar|se pehle|tak|mein|me)\b/;
 
 const NO_LIMIT = /\b(?:(?:forget|ignore|remove|drop|lift) (?:the |my |that )?limits?|no limits?)\b(?! on\b)/;
 const ANY_PRICE =
@@ -167,6 +177,12 @@ export function readAllergens(text: string): { allergens: string[]; lasting: str
     const { labels, end } = readList(m[1]!.replace(/\bthe\b/g, "   "));
     add(labels, m.index, m.index + m[0].length - m[1]!.length + end);
   }
+  for (const m of wishes.matchAll(EGGLESS)) whole(["egg"], m);
+  for (const m of wishes.matchAll(HARMS)) {
+    // "Milk is good for me" is the opposite of "milk is not good for me".
+    const fine = /\b(?:good|safe)\b/.test(m[0]) !== /\bnot\b/.test(m[0]);
+    if (!fine) whole(parseAllergen(m[1]!) ?? parseAllergen(m[1]!.split(" ").at(-1)!) ?? [], m);
+  }
   for (const m of wishes.matchAll(KEEP_AWAY)) whole(parseAllergen(m[1]!) ?? [], m);
   for (const m of wishes.matchAll(MAKES_ILL)) whole(parseAllergen(m[1]!) ?? parseAllergen(m[1]!.split(" ").at(-1)!) ?? [], m);
   for (const m of wishes.matchAll(AFTER)) {
@@ -188,15 +204,18 @@ export function readStated(message: string): Stated {
   const { allergens } = readAllergens(text);
   const wishes = withoutQuestions(text.replace(NOTHING_TO_AVOID, ". "));
 
-  const amount = (AMOUNT.exec(text) ?? AMOUNT_FIRST.exec(text) ?? AMOUNT_ACCEPTED.exec(text) ?? AMOUNT_HINDI.exec(text))?.[1];
+  const priced = AMOUNT.exec(text) ?? AMOUNT_FIRST.exec(text) ?? AMOUNT_ACCEPTED.exec(text) ?? AMOUNT_HINDI.exec(text) ?? AMOUNT_IN_HAND.exec(text);
+  const tooLittle = priced !== null && Number(priced[1]) < LEAST_AMOUNT && !CURRENCY.test(priced[0]);
+  const amount = tooLittle ? undefined : priced?.[1];
   const timed = MINUTES.exec(text);
-  const minutes = timed ? Number(timed[1] ?? timed[2]) : undefined;
+  const minutes = timed ? Number(timed[1] ?? timed[2]) : tooLittle && priced[0].startsWith("within") ? Number(priced[1]) : undefined;
+  const diet = VEGAN.test(wishes) ? "vegan" : JAIN.test(wishes) ? "jain" : EGGETARIAN.test(wishes) ? "eggetarian" : VEGETARIAN.test(wishes) ? "veg" : undefined;
   const lifted: (keyof Limits)[] = [];
   if (!amount && (ANY_PRICE.test(text) || NO_LIMIT.test(text))) lifted.push("max_total");
   if (minutes === undefined && (ANY_TIME.test(text) || NO_LIMIT.test(text))) lifted.push("max_eta_minutes");
   return {
     allergens,
-    ...(VEGAN.test(wishes) ? { diet: "vegan" as const } : VEGETARIAN.test(wishes) && { diet: "veg" as const }),
+    ...(diet && { diet }),
     ...(amount && { max_total: Number(amount) }),
     ...(minutes !== undefined && { max_eta_minutes: minutes }),
     ...(lifted.length > 0 && { lifted }),
@@ -206,6 +225,8 @@ export function readStated(message: string): Stated {
 /** What to leave out for a diet named in chat, beyond what the profile's own diet already rules out. */
 export function impliedByDiet(stated: Stated, profileDiet: Diet): string[] {
   if (!stated.diet) return [];
+  if (stated.diet === "jain") return profileDiet === "jain" ? [] : ["non_jain"];
+  if (stated.diet === "eggetarian") return profileDiet === "nonveg" ? ["meat"] : [];
   const meatAndEgg = profileDiet === "veg" || profileDiet === "jain" ? [] : ["meat", "egg"];
   return stated.diet === "vegan" ? [...new Set([...meatAndEgg, "egg", "dairy"])] : meatAndEgg;
 }

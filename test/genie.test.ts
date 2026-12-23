@@ -5,7 +5,7 @@ import { issueToken } from "../src/accounts/tokens.ts";
 import { AttemptLimiter } from "../src/attempt-limiter.ts";
 import { buildApp } from "../src/build-app.ts";
 import { changeCart, viewCart } from "../src/commerce/cart.ts";
-import { listOrders } from "../src/commerce/orders.ts";
+import { cancelOrder, listOrders, placeOrder, previewOrder, usualOrders } from "../src/commerce/orders.ts";
 import { runTurn, type GenieEvent } from "../src/genie/agent.ts";
 import { loadChat } from "../src/genie/chat-store.ts";
 import { withBackup } from "../src/genie/model.ts";
@@ -64,6 +64,13 @@ describe("ordering", () => {
     const p = await person();
     expect((await p.say("mujhe dosa chahiye", addAndPreview())).text).toContain("Order kar doon?");
     expect((await p.say("Yes, place it")).text).toContain("Order ho gaya");
+  });
+
+  it("stays in Hinglish when a large order is confirmed twice", async () => {
+    const p = await person({ budget: 300 });
+    await p.say("mujhe dosa chahiye", addAndPreview());
+    expect((await p.say("yes")).text).toContain("Ek baar aur confirm");
+    expect((await p.say("yes")).text).toContain("Order ho gaya");
   });
 
   it("orders from the button, but not from the button of an older preview", async () => {
@@ -187,6 +194,14 @@ describe("a diet named in chat", () => {
     expect((await p.cart()).issues[0]).toMatchObject({ code: "ALLERGEN_CONFLICT" });
   });
 
+  it("holds someone who says they are Jain to Jain food", async () => {
+    const p = await person();
+    const { rows } = await pool.query<{ id: string }>("select d.id from dishes d join restaurants r on r.id = d.restaurant_id where r.city = 'Bengaluru' and r.is_open and d.veg_type = 'veg' and not d.jain_friendly order by d.id limit 1");
+    const reply = await p.say("I'm Jain, get me lunch", scriptedModel({ call: [["add_to_cart", { dish_id: rows[0]!.id }]] }, { say: "Sorry." }));
+    expect(reply.tools[0]!.refusal).toContain("is not Jain");
+    expect((await p.cart()).items).toEqual([]);
+  });
+
   it("adds nothing that the profile already rules out", async () => {
     const p = await person({ diet: "veg" });
     await p.say("I am vegetarian", scriptedModel({ say: "Noted." }));
@@ -289,6 +304,26 @@ describe("backup model", () => {
     const unused = scriptedModel({ say: "Backup." });
     expect((await p.say("hi", withBackup(scriptedModel({ say: "Hello from main." }), unused, 50))).text).toBe("Hello from main.");
     expect(unused.doStreamCalls).toHaveLength(0);
+  });
+});
+
+describe("the usual order", () => {
+  it("is the meal ordered most, whatever the order of its dishes, without cancelled orders", async () => {
+    const p = await person();
+    const order = async (...ids: string[]) => {
+      for (const id of ids) await changeCart(pool, p.id, { dish_id: id, quantity: 1 });
+      const { confirmation_id } = await previewOrder(pool, p.id);
+      return placeOrder(pool, p.id, { confirmation_id });
+    };
+    expect(await usualOrders(pool, p.id)).toEqual([]);
+    const { rows } = await pool.query<{ id: string }>("select id from dishes where restaurant_id = 'R001' and id <> 'D0001' order by id limit 1");
+    const other = rows[0]!.id;
+    await order("D0001", other);
+    await order(other, "D0001");
+    await order("D0001");
+    for (let i = 0; i < 3; i++) await cancelOrder(pool, p.id, (await order(other)).order_id);
+    const usual = await usualOrders(pool, p.id);
+    expect(usual.map((u) => [u.items.map((i) => i.dish_id), u.times])).toEqual([[["D0001", other].sort(), 2], [["D0001"], 1]]);
   });
 });
 

@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { isTaste, parseAllergens } from "../safety/allergens.ts";
+import { isDietRule, isTaste, parseAllergens } from "../safety/allergens.ts";
 import { checkDish, checkQuantity, MAX_QUANTITY, type Diet, type DishFacts } from "../safety/policy.ts";
 import { etaMinutes } from "./delivery.ts";
 import { CommerceError } from "./errors.ts";
@@ -75,8 +75,8 @@ type CartRow = DishFacts & {
   friend_diet: Diet | null;
 };
 
-/** "No meat" is about what the user eats, not about what is safe near them, so it does not bind their friends. */
-const allergensOnly = (avoided: string[]) => avoided.filter((a) => a !== "meat");
+/** "No meat" and "I'm Jain" are about what the user eats, not about what is safe near them, so they do not bind their friends. */
+const allergensOnly = (avoided: string[]) => avoided.filter((a) => !isDietRule(a));
 
 export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   const { rows } = await db.query<CartRow>(

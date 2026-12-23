@@ -57,7 +57,14 @@ gets it wrong, the allergen is shown above the message box with a button to remo
 never an assistant, and it cannot touch the profile.
 
 **A diet named in chat is enforced too.** After "I am vegetarian", meat and egg are refused by code even if the profile allows them.
-"A veg biryani" describes one dish, so it changes nothing else.
+"I'm Jain" and "I'm eggetarian" work the same way. "A veg biryani" describes one dish, so it changes nothing else. These rules cover
+the speaker's own food, not dishes that friends add to a group order.
+
+**The usual budget sorts, it does not hide.** The brief lets a user go over budget after agreeing twice, so dearer dishes stay in the
+results, but after everything affordable. Before this, search ranked by rating alone and could lead with a dish the user cannot afford.
+
+**The usual order is counted, not guessed.** Code groups past orders that were not cancelled by their dishes, and Genie gets the five most
+frequent with their restaurants. That is how "my usual from Dosa Point 32" works.
 
 **An unclear reply never orders.** "Perfect" or a thumbs up may be a yes, so code shows the preview again and asks once more.
 

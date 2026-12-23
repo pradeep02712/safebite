@@ -29,6 +29,8 @@ const BOOLEANS = new Set(["veg_only", "replace_cart"]);
 /** "₹300", "2" and "true" say plainly what they mean. Anything less clear is left for the schema to refuse. */
 function plainValue(key: string, value: unknown): unknown {
   if (typeof value !== "string") return value;
+  // Ids are printed in capitals, and people type them in small letters.
+  if (/_id$/.test(key) && /^\s*(?:[dr]\d+|ord-[0-9a-f]+)\s*$/i.test(value)) return value.trim().toUpperCase();
   const text = value.trim().toLowerCase();
   if (NUMBERS.has(key)) {
     const amount = /^(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs|rupees|mins?|minutes?)?$/.exec(text.replace(/(\d),(?=\d{3}\b)/g, "$1"));

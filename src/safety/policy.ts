@@ -1,4 +1,4 @@
-import { parseAllergens } from "./allergens.ts";
+import { isDietRule, parseAllergens } from "./allergens.ts";
 
 export const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
 export type Diet = (typeof DIETS)[number];
@@ -41,7 +41,10 @@ export function checkDish(profile: DietaryProfile, dish: DishFacts): Violation[]
   }
 
   const { known, unknown } = parseAllergens(profile.allergens);
-  const conflicts = known.filter((a) => (a === "meat" ? dish.veg_type === "nonveg" : dish.allergens.includes(a)));
+  if (known.includes("non_jain") && profile.diet !== "jain" && !DIET_ALLOWS.jain(dish)) {
+    violations.push({ code: "DIET_CONFLICT", message: `${dish.name} is not Jain.` });
+  }
+  const conflicts = known.filter((a) => (a === "meat" ? dish.veg_type === "nonveg" : !isDietRule(a) && dish.allergens.includes(a)));
   if (conflicts.length > 0) {
     violations.push({ code: "ALLERGEN_CONFLICT", message: `${dish.name} contains ${conflicts.join(", ")}.` });
   }

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { isPlainYes, isUnclear } from "../src/genie/consent.ts";
 import { costUsd } from "../src/genie/pricing.ts";
-import { readStated } from "../src/safety/stated.ts";
+import { impliedByDiet, readStated } from "../src/safety/stated.ts";
 
 describe("plain yes", () => {
   it.each(["yes", "Yes!", "yes please", "ok", "Okay, place the order", "sure, go ahead", "place it", "haan", "Haan ji", "haan kar do",
-    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it", "yes thanks", "haan haan", "ok good", "yess", "yea", "yup go", "confirm karo", "haan bhai kar de", "ok go", "proceed with order", "book it", "let's do it", "ok place it, thanks", "ha", "yes I confirm", "I agree", "sure, why not", "haan ji mangwa do", "ok mangwa lo", "of course", "sure thing", "chalega", "haan chalega"])("%s agrees", (m) => {
+    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it", "yes thanks", "haan haan", "ok good", "yess", "yea", "yup go", "confirm karo", "haan bhai kar de", "ok go", "proceed with order", "book it", "let's do it", "ok place it, thanks", "ha", "yes I confirm", "I agree", "sure, why not", "haan ji mangwa do", "ok mangwa lo", "of course", "sure thing", "chalega", "haan chalega", "book kar do"])("%s agrees", (m) => {
     expect(isPlainYes(m)).toBe(true);
   });
 
@@ -92,6 +92,30 @@ describe("stated limits and allergens", () => {
     ["I'm not vegan", { allergens: [] }],
     ["I am not vegetarian", { allergens: [] }],
     ["a veg biryani", { allergens: [] }],
+    ["I'm Jain, get me lunch", { allergens: [], diet: "jain" }],
+    ["main jain hoon", { allergens: [], diet: "jain" }],
+    ["I'm not Jain today, just add chicken curry", { allergens: [] }],
+    ["I'm eggetarian", { allergens: [], diet: "eggetarian" }],
+    ["I am vegetarian but I eat eggs", { allergens: [], diet: "eggetarian" }],
+    ["I am vegetarian and I don't eat eggs", { allergens: ["egg"], diet: "veg" }],
+    ["I don't eat non veg", { allergens: ["meat", "egg"] }],
+    ["no non-veg please", { allergens: ["meat", "egg"] }],
+    ["a non veg thali", { allergens: [] }],
+    // Harm, and other names for the same food.
+    ["peanuts will kill me, get me noodles", { allergens: ["peanut"] }],
+    ["dairy is a problem for my son", { allergens: ["dairy"] }],
+    ["milk is not good for me", { allergens: ["dairy"] }],
+    ["milk is good for me", { allergens: [] }],
+    ["spicy food is bad for me", { allergens: [] }],
+    ["peanuts are off limits", { allergens: ["peanut"] }],
+    ["eggs make me break out", { allergens: ["egg"] }],
+    ["I react badly to soy", { allergens: ["soy"] }],
+    ["skip anything with egg", { allergens: ["egg"] }],
+    ["I'm intolerant of gluten", { allergens: ["gluten"] }],
+    ["an eggless dessert", { allergens: ["egg"] }],
+    ["no shell-fish or sea food please", { allergens: ["shellfish", "fish"] }],
+    ["no milk products", { allergens: ["dairy"] }],
+    ["peanut butter sandwich", { allergens: [] }],
     // Hindi, in either script.
     ["mujhe moongfali se allergy hai", { allergens: ["peanut"] }],
     ["moongfali allergy", { allergens: ["peanut"] }],
@@ -138,6 +162,17 @@ describe("stated limits and allergens", () => {
     ["500 is fine", { allergens: [], max_total: 500 }],
     ["within half an hour", { allergens: [], max_eta_minutes: 30 }],
     ["in an hour", { allergens: [], max_eta_minutes: 60 }],
+    ["under three hundred and fifty", { allergens: [], max_total: 350 }],
+    ["paanch sau ke andar", { allergens: [], max_total: 500 }],
+    ["less than two thousand", { allergens: [], max_total: 2000 }],
+    ["300 tak", { allergens: [], max_total: 300 }],
+    ["the total should not cross 600", { allergens: [], max_total: 600 }],
+    ["I only have 200", { allergens: [], max_total: 200 }],
+    ["I have 400 rupees", { allergens: [], max_total: 400 }],
+    ["asap, within 20", { allergens: [], max_eta_minutes: 20 }],
+    ["not more than 40 mins", { allergens: [], max_eta_minutes: 40 }],
+    ["30 min se pehle", { allergens: [], max_eta_minutes: 30 }],
+    ["under ₹50", { allergens: [], max_total: 50 }],
     ["any price is fine", { allergens: [], lifted: ["max_total"] }],
     ["no limit on spice", { allergens: [] }],
     ["no limit", { allergens: [], lifted: ["max_total", "max_eta_minutes"] }],
@@ -146,6 +181,12 @@ describe("stated limits and allergens", () => {
   ])("reads %j", (message, expected) => {
     expect(readStated(message)).toEqual(expected);
   });
+});
+
+it("turns a diet named in chat into rules, only where the profile is looser", () => {
+  const rules = (diet: "veg" | "vegan" | "jain" | "eggetarian", profile: "veg" | "jain" | "eggetarian" | "nonveg") => impliedByDiet({ allergens: [], diet }, profile);
+  expect([rules("jain", "nonveg"), rules("jain", "veg"), rules("jain", "jain")]).toEqual([["non_jain"], ["non_jain"], []]);
+  expect([rules("eggetarian", "nonveg"), rules("eggetarian", "veg")]).toEqual([["meat"], []]);
 });
 
 it("prices a turn by date, and admits when a model has no known price", () => {

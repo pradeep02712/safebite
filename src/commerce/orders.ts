@@ -198,6 +198,28 @@ export async function listOrders(db: Db, userId: string, limit = 20): Promise<Or
   return rows.map(toOrder);
 }
 
+export interface UsualOrder {
+  restaurant: string;
+  items: { dish_id: string; name: string; quantity: number }[];
+  times: number;
+}
+
+/** Meals this user orders, most often first. Cancelled orders and group orders say little about one person's taste. */
+export async function usualOrders(db: Db, userId: string, limit = 5): Promise<UsualOrder[]> {
+  const { rows } = await db.query<UsualOrder>(
+    `select r.name restaurant, meal.items, count(*)::int times
+     from orders o join restaurants r on r.id = o.restaurant_id
+     cross join lateral (
+       select jsonb_agg(jsonb_build_object('dish_id', i->>'dish_id', 'name', i->>'name', 'quantity', (i->>'quantity')::int) order by i->>'dish_id') items
+       from jsonb_array_elements(o.items) i
+     ) meal
+     where o.user_id = $1 and o.cancelled_at is null and not o.items @? '$[*].for'
+     group by r.name, meal.items order by count(*) desc, max(o.placed_at) desc limit $2`,
+    [userId, limit],
+  );
+  return rows;
+}
+
 export async function cancelOrder(db: Db, userId: string, orderId: string): Promise<Order> {
   // One conditional update, so a cancellation cannot slip in after the kitchen has started.
   const { rowCount } = await db.query(

@@ -31,7 +31,12 @@ export const toProfile = ({ area, ...p }: ProfileForm) => ({ ...p, location: ARE
 
 export const placeName = (u: User) => [areaAt(u.city, u.location), u.city].filter(Boolean).join(", ");
 
-export const label = (allergen: string) => allergen.replace("_", " ");
+/** What code checked every dish in a bill for: "Jain food, no peanut listed". */
+export const checkedFor = (avoiding: string[]): string => {
+  const others = avoiding.filter((a) => a !== "non_jain").map((a) => `no ${label(a)}`);
+  return [...(avoiding.includes("non_jain") ? ["Jain food"] : []), ...(others.length > 0 ? [`${others.join(", ")} listed`] : [])].join(", ");
+};
+export const label = (allergen: string) => (allergen === "non_jain" ? "non-Jain food" : allergen.replace("_", " "));
 export const describeRules = ({ diet, allergens }: Pick<User, "diet" | "allergens">) => [DIETS[diet].rule, ...allergens.map((a) => `no ${label(a)}`)].join(", ");
 export const markFor = (diet: User["diet"]): VegType => DIETS[diet].mark;
 

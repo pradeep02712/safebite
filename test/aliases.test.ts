@@ -26,6 +26,11 @@ describe("normalizeToolCall", () => {
     );
   });
 
+  it("reads ids typed in small letters, and leaves other text alone", () => {
+    expect(normalizeToolCall(call("add_to_cart", { dish_id: "d0001", restaurant_id: "r001" }))).toEqual(call("add_to_cart", { dish_id: "D0001", restaurant_id: "R001" }));
+    expect(normalizeToolCall(call("place_order", { confirmation_id: "conf_aB1" }))).toEqual(call("place_order", { confirmation_id: "conf_aB1" }));
+  });
+
   it("leaves anything unclear for the schema to refuse", () => {
     const unclear = { quantity: "two", replace_cart: "maybe", dish_id: "D0001" };
     expect(normalizeToolCall(call("add_to_cart", unclear))).toEqual(call("add_to_cart", unclear));
