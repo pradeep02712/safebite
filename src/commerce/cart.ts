@@ -29,6 +29,8 @@ export interface Cart {
   total: number;
   /** Slowest dish plus travel, or null when the cart is empty or cannot be delivered. */
   eta_minutes: number | null;
+  /** Rupees above the user's usual budget, so it is known before the preview. Absent when the total is within it. */
+  over_budget_by?: number;
   /** Allergens avoided for this cart, from the profile and from the conversation. */
   avoiding: string[];
   /** Anything that would stop this cart from being ordered. */
@@ -73,6 +75,9 @@ type CartRow = DishFacts & {
   friend_diet: Diet | null;
 };
 
+/** "No meat" is about what the user eats, not about what is safe near them, so it does not bind their friends. */
+const allergensOnly = (avoided: string[]) => avoided.filter((a) => a !== "meat");
+
 export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   const { rows } = await db.query<CartRow>(
     `select i.dish_id, i.quantity, d.name, d.veg_type, d.jain_friendly, d.allergens, d.price, d.prep_minutes,
@@ -86,7 +91,7 @@ export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   const { known, unknown } = parseAllergens(shopper.allergens);
   const issues: CartIssue[] = rows.flatMap((r) => [
     // A friend's own pick follows their diet. Allergens apply to the whole table, because food gets shared.
-    ...checkDish({ diet: r.friend_diet ?? shopper.diet, allergens: shopper.allergens }, r),
+    ...checkDish({ diet: r.friend_diet ?? shopper.diet, allergens: r.friend === null ? shopper.allergens : allergensOnly(shopper.allergens) }, r),
     ...checkQuantity(r.quantity),
   ]);
   const deliverable = first !== undefined && first.city === shopper.city;
@@ -94,10 +99,12 @@ export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   if (first && !deliverable) {
     issues.push({ code: "NOT_DELIVERABLE", message: `${first.restaurant} is in ${first.city}, but the delivery address is in ${shopper.city}.` });
   }
+  const total = rows.reduce((sum, r) => sum + r.price * r.quantity, 0);
   return {
     restaurant: first ? { restaurant_id: first.restaurant_id, name: first.restaurant, city: first.city } : null,
     items: rows.map((r) => ({ dish_id: r.dish_id, name: r.name, veg_type: r.veg_type, quantity: r.quantity, unit_price: r.price, line_total: r.price * r.quantity, ...(r.friend !== null && { for: r.friend }) })),
-    total: rows.reduce((sum, r) => sum + r.price * r.quantity, 0),
+    total,
+    ...(shopper.budget !== null && total > shopper.budget && { over_budget_by: total - shopper.budget }),
     eta_minutes: deliverable ? etaMinutes(Math.max(...rows.map((r) => r.prep_minutes)), first, shopper.destination) : null,
     avoiding: [...known, ...unknown],
     issues,
@@ -118,9 +125,10 @@ export interface CartChange {
 }
 
 /** Changes the user's own dishes, or those of `friendId` in their group order. Neither can touch the other's. */
-export function changeCart(pool: pg.Pool, userId: string, change: CartChange, friendId: string | null = null): Promise<Cart> {
-  return withCart(pool, userId, async (db, profile) => {
-    const shopper = await avoid(db, profile, change.exclude_allergens ?? []);
+export async function changeCart(pool: pg.Pool, userId: string, change: CartChange, friendId: string | null = null): Promise<Cart> {
+  // Saved on its own first, so an allergy still counts when the dish it came with is refused.
+  await avoidForCart(pool, userId, change.exclude_allergens ?? []);
+  return withCart(pool, userId, async (db, shopper) => {
     const friend = friendId === null ? null : await openFriend(db, userId, friendId);
     const { rows } = await db.query<DishFacts & { restaurant_id: string; restaurant: string; is_open: boolean }>(
       `select d.name, d.veg_type, d.jain_friendly, d.allergens, r.id restaurant_id, r.name restaurant, r.is_open
@@ -141,7 +149,7 @@ export function changeCart(pool: pg.Pool, userId: string, change: CartChange, fr
     }
 
     // Refused outright, so an unsafe dish never sits in the cart waiting to be noticed.
-    const [violation] = checkDish({ diet: friend?.diet ?? shopper.diet, allergens: shopper.allergens }, dish);
+    const [violation] = checkDish({ diet: friend?.diet ?? shopper.diet, allergens: friend ? allergensOnly(shopper.allergens) : shopper.allergens }, dish);
     if (violation) throw new CommerceError("NOT_ALLOWED", `${violation.message} It was not added.`);
     if (!dish.is_open) throw new CommerceError("RESTAURANT_CLOSED", `${dish.restaurant} is closed and cannot take orders.`);
 
@@ -187,13 +195,16 @@ async function openFriend(db: pg.PoolClient, userId: string, friendId: string): 
   return rows[0];
 }
 
+/** Applies allergens named in conversation to the cart, whoever or whatever adds the dishes. */
+export async function avoidForCart(pool: pg.Pool, userId: string, terms: string[]): Promise<void> {
+  if (terms.length > 0) await withCart(pool, userId, (db, shopper) => avoid(db, shopper, terms));
+}
+
 /** Adds allergens to avoid for this cart. There is deliberately no way for an assistant to remove one. */
-async function avoid(db: pg.PoolClient, shopper: Shopper, terms: string[]): Promise<Shopper> {
+async function avoid(db: pg.PoolClient, shopper: Shopper, terms: string[]): Promise<void> {
   const { known, unknown } = parseAllergens(terms);
   const added = [...known, ...unknown].filter((a) => !shopper.allergens.includes(a));
-  if (added.length === 0) return shopper;
-  await db.query("update carts set extra_allergens = extra_allergens || $2 where user_id = $1", [shopper.id, added]);
-  return { ...shopper, allergens: [...shopper.allergens, ...added] };
+  if (added.length > 0) await db.query("update carts set extra_allergens = extra_allergens || $2 where user_id = $1", [shopper.id, added]);
 }
 
 export async function viewCart(db: Db, userId: string): Promise<Cart> {
@@ -213,5 +224,9 @@ export async function emptyCart(db: pg.PoolClient, userId: string): Promise<void
   await db.query("delete from cart_items where user_id = $1", [userId]);
   await forgetMentions(db, userId);
 }
+
+/** The user takes back something mentioned for this cart. Only for a person who is logged in, never an assistant. */
+export const forgetMention = (db: Db, userId: string, allergen: string) =>
+  db.query("update carts set extra_allergens = array_remove(extra_allergens, $2) where user_id = $1", [userId, allergen]);
 
 const forgetMentions = (db: pg.PoolClient, userId: string) => db.query("update carts set extra_allergens = '{}' where user_id = $1", [userId]);

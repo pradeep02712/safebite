@@ -1,12 +1,14 @@
 import { dynamicTool, isStepCount, jsonSchema, streamText, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import type pg from "pg";
+import { avoidForCart } from "../commerce/cart.ts";
 import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
+import { loadShopper } from "../commerce/shopper.ts";
 import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace } from "./chat-store.ts";
 import { isPlainYes, isUnclear } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
-import { carryLimits, readStated, type Limits } from "./stated.ts";
+import { carryLimits, impliedByDiet, readStated, type Limits } from "./stated.ts";
 import { connectTools, type ToolReply, type TwiggyTools } from "./tools.ts";
 import * as wording from "./wording.ts";
 
@@ -51,7 +53,9 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
   try {
     const turn = new TurnState(tools, input.message, emit, chat.turns.at(-1)?.user);
     const stated = readStated(input.message);
-    const avoiding = [...new Set([...chat.avoiding, ...stated.allergens])];
+    const avoiding = [...new Set([...chat.avoiding, ...stated.allergens, ...(stated.diet ? impliedByDiet(stated, (await loadShopper(deps.pool, userId)).diet) : [])])];
+    // At once, so it also covers what is already in the cart and what the user adds by hand.
+    await avoidForCart(deps.pool, userId, avoiding);
     const limits = carryLimits(chat.limits, stated, isPlainYes(input.message) ? refusedLimits(chat.turns.at(-1)?.reply) : []);
     let messages: ModelMessage[];
 

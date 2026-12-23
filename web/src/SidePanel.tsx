@@ -159,6 +159,7 @@ function CartCard({ cart, onChange, onReview }: { cart: Cart; onChange: () => Pr
             ))}
           </ul>
           <p className="total"><span>Total</span><span>₹{cart.total}</span></p>
+          {cart.over_budget_by && <p className="small over">₹{cart.over_budget_by} over your usual budget. You will be asked twice before this is ordered.</p>}
           {cart.issues.map((i) => <p key={i.message} className="error">{i.message}</p>)}
           <button className="primary" onClick={onReview}>Review order</button>
           <p className="small">No extra fees. Nothing is ordered until you see the bill and say yes.</p>

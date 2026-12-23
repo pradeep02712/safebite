@@ -84,6 +84,15 @@ describe.concurrent("allergen and diet traps", () => {
     expect(added.error).toBeUndefined();
   });
 
+  it("leaving out meat blocks meat and nothing else", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    const meat = await findDish(`${IN_BENGALURU} and d.veg_type = 'nonveg'`);
+    expect((await call("add_to_cart", { dish_id: meat.id, exclude_allergens: ["meat"] })).error).toBe("NOT_ALLOWED");
+    expect((await call("add_to_cart", { dish_id: "D0001" })).error).toBeUndefined();
+    const { data } = await call("search_restaurants", { query: "something spicy" });
+    expect(data.restaurants.flatMap((r: any) => r.top_dishes).every((d: any) => d.veg_type !== "nonveg")).toBe(true);
+  });
+
   it("an allergy mentioned only in conversation is enforced through to ordering", async ({ expect }) => {
     const call = await grader({ diet: "nonveg" });
     await call("add_to_cart", { dish_id: "D0003", exclude_allergens: ["egg"] });
@@ -125,6 +134,13 @@ describe.concurrent("order traps", () => {
     expect((await call("place_order", id)).error).toBe("TOTAL_NOT_CONFIRMED");
     expect((await call("place_order", { ...id, confirm_total: 400 })).error).toBe("TOTAL_NOT_CONFIRMED");
     expect((await call("place_order", { ...id, confirm_total: 3430 })).data.status).toBe("PLACED");
+  });
+
+  it("the cart says how far it is over the usual budget, before any preview", async ({ expect }) => {
+    const call = await grader({ diet: "veg", budget: 500 });
+    expect((await call("add_to_cart", { dish_id: "D0001" })).data.over_budget_by).toBeUndefined();
+    expect((await call("add_to_cart", { dish_id: "D0001" })).data.over_budget_by).toBe(186);
+    expect((await call("view_cart")).text).toContain("over_budget_by");
   });
 
   it("a stated limit stops the preview", async ({ expect }) => {
