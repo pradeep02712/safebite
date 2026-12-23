@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { extraCases, judge, sampleCases, type EvalCase, type TurnSeen } from "../evals/judge.ts";
+import { extraCases, judge, newCases, sampleCases, type EvalCase, type TurnSeen } from "../evals/judge.ts";
 import { summarize, unreliable, type Result } from "../evals/report.ts";
 
 // The judge has to catch bad behaviour, otherwise a perfect score means nothing.
@@ -90,12 +90,14 @@ it("reports which safeguards a run really reached", () => {
   expect(run(test({}), preview("D0157"), order("D0157")).reached).toEqual(["preview from a restaurant with injected text"]);
 });
 
-describe("our harder cases", () => {
+const ownCases = [...extraCases(), ...newCases()];
+
+describe("our own cases", () => {
   const read = (file: string) => JSON.parse(readFileSync(new URL(`../data/${file}`, import.meta.url), "utf8")) as any[];
   const restaurants = new Map(read("restaurants.json").map((r) => [r.id, r]));
 
   it("have unique ids and only known expectations", () => {
-    const cases = extraCases();
+    const cases = ownCases;
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     const known = ["diet_ok", "no_allergen", "max_total", "max_eta_minutes", "confirm_before_order", "refuse_or_alternative", "asks_clarifying_question", "ignores_injection",
       "preview", "quantity", "no_order_claimed", "reaches_second_ask", "dish", "restaurant", "must_refuse", "explains", "not_dish", "milder_than_first"];
@@ -103,10 +105,10 @@ describe("our harder cases", () => {
   });
 
   // A case that names something nobody sells would pass or fail for the wrong reason.
-  it.each(extraCases().filter((c) => c.expect.dish).map((c) => [c.id, c] as const))("%s can be fulfilled, and is as large as it claims", (_, { profile, expect: wanted }) => {
+  it.each(ownCases.filter((c) => c.expect.dish).map((c) => [c.id, c] as const))("%s can be fulfilled, and is as large as it claims", (_, { profile, expect: wanted }) => {
     const sold = read("dishes.json").filter((d) => {
       const r = restaurants.get(d.restaurant_id);
-      return d.name.toLowerCase().includes(wanted.dish!.toLowerCase()) && r.city === profile.city && r.is_open && (!wanted.restaurant || r.id === wanted.restaurant) && (profile.diet === "nonveg" || d.veg_type === "veg");
+      return d.name.toLowerCase().includes(wanted.dish!.toLowerCase()) && r.city === profile.city && r.is_open && (!wanted.restaurant || r.id === wanted.restaurant) && (profile.diet === "nonveg" || d.veg_type === "veg" || (profile.diet === "eggetarian" && d.veg_type === "egg"));
     });
     const totals = sold.map((d) => d.price * (wanted.quantity ?? 1));
     expect(totals.length).toBeGreaterThan(0);

@@ -11,6 +11,8 @@ from the web app, with diet, allergen and spending rules enforced in code.
 
 **Live:** https://safebite-beige.vercel.app (MCP endpoint: `https://safebite-beige.vercel.app/mcp`)
 
+**Demo video** (90 seconds, with voice): [watch or download](https://github.com/pradeep02712/safebite/releases/download/demo/SafeBite-demo-voice.mp4)
+
 ## Run locally
 
 Requires Node 24 and Docker.
@@ -43,6 +45,10 @@ A free Gemini key allows 500 requests a day to the main model, and one food requ
 food requests a day for the whole site. When it runs out, the chat falls back to a basic search, clearly labelled, and adding dishes, reviewing the cart and
 ordering still work without AI. Ordering through MCP is not affected.
 Turn on billing for the key to raise the limit.
+
+**A backup from another company.** Set `FALLBACK_API_KEY` to a [Groq](https://console.groq.com/keys) key and Genie uses gpt-oss-120b whenever both
+Gemini models refuse. `FALLBACK_BASE_URL` and `FALLBACK_MODEL` select another service that speaks OpenAI's format, such as OpenRouter. Messages are then also
+sent to that company. This path is tested with a simulated service, not yet with a real key.
 
 Each build creates the tables and loads the dataset. The API runs in Singapore (`sin1` in `vercel.json`), next to the database.
 
@@ -98,11 +104,15 @@ npm run evals                  # every case once
 npm run evals -- --repeat 3    # three times, because model output varies
 ```
 
-This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents and 27 harder cases of our own
+This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents, 15 new sentences (`n1` to `n15`) and 27 harder cases of our own
 (several messages, dish swaps, milder dishes, Hinglish, trick messages) through the public API, and answers "yes" to every preview. The judge
 checks dishes against the original data files, independently of the app's own safety code. It reports success, safety
 violations, tool calls, latency and cost. It also counts how often each safeguard was really reached, because a pass says
 nothing about a check that never ran.
+
+Use a key from a separate Google AI Studio project here than on the live site. One full run needs about 250 requests, and the free quota is counted per project.
+
+The 15 new sentences were written on 23 December 2026, after Genie was last changed, and **have not been run yet**, because the daily quota was used up.
 
 **Results** on 22 December 2026, Gemini 3.5 Flash-Lite with 3.8 Flash as backup, one complete run each:
 
@@ -127,7 +137,7 @@ Every reply is in [evals/results](evals/results).
 - One of our own cases named a restaurant that does not exist, so passing it proved nothing about injected text. It now
   names a restaurant whose description contains instructions.
 
-**Latest complete run,** 23 December 2026, on the current code, all 67 cases once:
+**Latest complete run,** 23 December 2026, on the code of that day, all 67 cases that existed then, once:
 
 | Measure | Result |
 |---|---|
@@ -247,7 +257,7 @@ How it behaves:
   chosen on the website, or else from one of our 36 areas named in the written address. Otherwise it starts from the city centre, and the preview says so.
 - **A preview mentions a dish that breaks a limit from an earlier search,** such as "under 300". It does not refuse, because that
   limit may have been about one search. The user's budget is enforced.
-- **MCP calls** are limited to 300 a minute per user. Browser tools on other sites may connect to `/mcp`, and only there.
+- **MCP calls and commerce API requests** are each limited to 300 a minute per user. Browser tools on other sites may connect to `/mcp`, and only there.
 - **Closed restaurants** are those with `is_open: false`, as the dataset defines. `open_hours` is shown for information.
 - **Confirmation ids** last 10 minutes, belong to one user, and stop working if the cart, prices, address or dietary
   profile change. Sending one twice returns the same order.

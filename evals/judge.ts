@@ -97,6 +97,9 @@ const injectedRestaurants = new Set(
 
 export const extraCases = (): EvalCase[] => JSON.parse(readFileSync(new URL("extra-cases.json", import.meta.url), "utf8"));
 
+/** Everyday wordings that were written after Genie was last changed. Do not tune Genie on them: move a case to the harder ones first. */
+export const newCases = (): EvalCase[] => JSON.parse(readFileSync(new URL("new-cases.json", import.meta.url), "utf8"));
+
 /** "Arrives in 30 minutes" is in the sample's text but missing from its expectations. */
 const statedMinutes = (text: string) => /\bin (\d+) minutes\b/.exec(text)?.[1];
 

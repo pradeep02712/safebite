@@ -21,6 +21,8 @@ export interface AppOptions {
   dailyTurns?: number;
   /** MCP requests allowed per user in a minute. */
   mcpPerMinute?: number;
+  /** Commerce API requests allowed per user in a minute. */
+  apiPerMinute?: number;
   /** See GenieOptions. */
   keepAlive?: (work: Promise<unknown>) => void;
   /** Folder with the built web app. */

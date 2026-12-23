@@ -70,7 +70,8 @@ frequent with their restaurants. That is how "my usual from Dosa Point 32" works
 
 **The app still works without a model.** When both models fail before saying anything, code searches for the user's own words and
 labels the answer as a basic search (`answerWithoutModel` in `src/genie/agent.ts`). It never changes the cart by itself. The
-Review button and the final yes never needed a model.
+Review button and the final yes never needed a model. If the models fail after changing the cart but before saying anything, code shows a preview
+of the cart, so the user sees what was changed. It still needs a yes.
 
 **An allergy named outright always counts.** "I'm allergic to sesame" blocks every dish, because there is no sesame data. Softer
 wording such as "I don't want paneer" is a taste, so it is left to the model: treating it as a dairy allergy would hide most food.
@@ -103,7 +104,8 @@ is safe, so it is refused with that explanation. `fish` is not in the dataset an
 
 **There is a backup model.** Genie runs on Gemini 3.5 Flash-Lite, which was faster and more available than the larger Flash
 models when we compared them. If it fails or does not start answering within 10 seconds, the same request goes to Gemini
-3.8 Flash (`src/genie/model.ts`). A model change cannot weaken safety, because the rules are not in the model.
+3.8 Flash (`src/genie/model.ts`). Both share one quota, and on 23 December our own evals used it up and took the live chat down, so a third model from
+another company can be added with a key. A model change cannot weaken safety, because the rules are not in the model.
 
 **Genie uses our own MCP server.** It gets the same tools, schemas and refusals as an outside assistant, so there is one
 set of rules to test. The calls stay inside the process, which avoids a network trip.

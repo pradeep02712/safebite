@@ -1,5 +1,5 @@
 import { APICallError, type LanguageModel } from "ai";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE } from "../src/accounts/session.ts";
 import { issueToken } from "../src/accounts/tokens.ts";
 import { AttemptLimiter } from "../src/attempt-limiter.ts";
@@ -8,7 +8,7 @@ import { changeCart, viewCart } from "../src/commerce/cart.ts";
 import { cancelOrder, listOrders, placeOrder, previewOrder, usualOrders } from "../src/commerce/orders.ts";
 import { runTurn, type GenieEvent } from "../src/genie/agent.ts";
 import { loadChat } from "../src/genie/chat-store.ts";
-import { withBackup } from "../src/genie/model.ts";
+import { modelFromEnv, withBackup } from "../src/genie/model.ts";
 import { genieRoutes } from "../src/genie/routes.ts";
 import { scriptedModel } from "./fake-model.ts";
 import { createTestPool, insertUser } from "./test-db.ts";
@@ -307,6 +307,31 @@ describe("backup model", () => {
   });
 });
 
+it("uses the other company's model when both Gemini models are out of quota", async () => {
+  const asked: { url: string; body: any; key: string | null }[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    asked.push({ url, body: JSON.parse(String(init!.body)), key: new Headers(init!.headers).get("authorization") });
+    if (url.includes("googleapis")) return Response.json({ error: { code: 429, message: "quota", status: "RESOURCE_EXHAUSTED" } }, { status: 429 });
+    const delta = asked.length === 3
+      ? { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "add_to_cart", arguments: '{"dish_id":"D0001"}' } }, { index: 1, id: "c2", type: "function", function: { name: "preview_order", arguments: "{}" } }] }
+      : { content: "?" };
+    const chunk = (d: object, finish: string | null) => `data: ${JSON.stringify({ id: "1", created: 1, model: "openai/gpt-oss-120b", choices: [{ index: 0, delta: d, finish_reason: finish }] })}\n\n`;
+    return new Response(chunk({ role: "assistant", ...delta }, null) + chunk({}, "tool_calls") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  });
+  try {
+    const p = await person();
+    const reply = await p.say("a dosa", modelFromEnv({ GEMINI_API_KEY: "g", FALLBACK_API_KEY: "f" }));
+    expect(reply.preview!.cart.total).toBe(343);
+    expect(asked.map((a) => new URL(a.url).host)).toEqual(["generativelanguage.googleapis.com", "generativelanguage.googleapis.com", "api.groq.com"]);
+    expect(asked[2]).toMatchObject({ key: "Bearer f", body: { model: "openai/gpt-oss-120b" } });
+    // The model is never offered the tool that orders.
+    expect(asked[2]!.body.tools.map((t: any) => t.function.name)).not.toContain("place_order");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("the usual order", () => {
   it("is the meal ordered most, whatever the order of its dishes, without cancelled orders", async () => {
     const p = await person();
@@ -416,6 +441,24 @@ describe("chat over HTTP", () => {
       for (const d of rows) expect(!d.allergens.includes("dairy") && d.price <= 300 && d.spice_level >= 3).toBe(true);
       expect(text).toContain("Press Add");
       expect((await saved()).turns.at(-1).reply.basic).toBe(true);
+    });
+
+    it("finishes with a search when the model stops after its own search", async () => {
+      const send = await request({ model: scriptedModel({ call: [["search_restaurants", { query: "dosa" }]] }, new Error("down"), new Error("down")) });
+      const stream = await (await send("POST", "/chat", { message: "a masala dosa" })).text();
+      expect(stream).toContain('"type":"basic"');
+      expect(stream).toContain("Press Add");
+      expect(stream).not.toContain("event: error");
+    });
+
+    it("previews the cart when the model stops after changing it, and still needs a yes", async () => {
+      const send = await request({ model: scriptedModel({ call: [["add_to_cart", { dish_id: "D0001", quantity: 1 }]] }, new Error("down"), new Error("down")) });
+      const stream = await (await send("POST", "/chat", { message: "a masala dosa" })).text();
+      expect(stream).toContain("could not finish");
+      expect(stream).toContain("event: preview");
+      expect(((await (await send("GET", "/chat")).json()) as any).turns[0].reply).toMatchObject({ basic: true, preview: { cart: { total: 343 } } });
+      expect(stream).not.toContain("event: order");
+      expect(await (await send("POST", "/chat", { message: "yes" })).text()).toContain("event: order");
     });
 
     it("says what it could not find, in the user's terms", async () => {

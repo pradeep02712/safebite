@@ -79,6 +79,13 @@ it("stops a runaway assistant without affecting other users", async () => {
   expect((await call(tokens[1]!)).status).toBe(200);
 });
 
+it("limits commerce requests per user", async () => {
+  const app = buildApp(pool, { apiPerMinute: 2 });
+  const tokens = await Promise.all([1, 2].map(async () => ((await (await requestToken({ diet: "veg", city: "Pune" })).json()) as { token: string }).token));
+  const cart = async (token: string) => app.request("/api/cart", { headers: { Authorization: `Bearer ${token}` } });
+  expect([(await cart(tokens[0]!)).status, (await cart(tokens[0]!)).status, (await cart(tokens[0]!)).status, (await cart(tokens[1]!)).status]).toEqual([200, 200, 429, 200]);
+});
+
 describe.concurrent("allergen and diet traps", () => {
   it.for([
     ["veg", [], "d.veg_type = 'nonveg'", "NOT_ALLOWED"],

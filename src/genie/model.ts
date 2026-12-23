@@ -1,4 +1,5 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { APICallError, RetryError, wrapLanguageModel, type LanguageModel } from "ai";
 
 type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
@@ -7,7 +8,7 @@ type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
  * Uses `backup` whenever `main` refuses or does not start answering in time, because hosted models
  * are sometimes overloaded for hours. Once an answer has started, it is never restarted elsewhere.
  */
-export function withBackup(main: Model, backup: Model, startWithinMs = 10_000): LanguageModel {
+export function withBackup(main: Model, backup: Model, startWithinMs = 10_000): Model {
   const second = wrapLanguageModel({ model: backup, middleware: {} });
   return wrapLanguageModel({
     model: main,
@@ -29,7 +30,7 @@ export function withBackup(main: Model, backup: Model, startWithinMs = 10_000): 
   });
 }
 
-/** True when both models were overloaded or out of quota, so waiting a little will help. */
+/** True when all models were overloaded or out of quota, so waiting a little will help. */
 export function isBusy(err: unknown): boolean {
   const cause = RetryError.isInstance(err) ? err.lastError : err;
   return APICallError.isInstance(cause) && (cause.statusCode === 429 || cause.statusCode === 503);
@@ -45,5 +46,14 @@ export function isOutOfQuota(err: unknown): boolean {
 export function modelFromEnv(env: NodeJS.ProcessEnv): LanguageModel | undefined {
   if (!env.GEMINI_API_KEY) return undefined;
   const google = createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY });
-  return withBackup(google(env.GENIE_MODEL || "gemini-3.5-flash-lite"), google(env.GENIE_BACKUP_MODEL || "gemini-3.8-flash"));
+  const second = google(env.GENIE_BACKUP_MODEL || "gemini-3.8-flash");
+  const third = otherCompany(env);
+  return withBackup(google(env.GENIE_MODEL || "gemini-3.5-flash-lite"), third ? withBackup(second, third) : second);
+}
+
+/** Both Gemini models can be refused together, for example when the key is out of quota. Any service that speaks OpenAI's format works here. */
+function otherCompany(env: NodeJS.ProcessEnv): Model | undefined {
+  if (!env.FALLBACK_API_KEY) return undefined;
+  const service = createOpenAICompatible({ name: "fallback", apiKey: env.FALLBACK_API_KEY, baseURL: env.FALLBACK_BASE_URL || "https://api.groq.com/openai/v1", includeUsage: true });
+  return service(env.FALLBACK_MODEL || "openai/gpt-oss-120b");
 }

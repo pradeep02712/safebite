@@ -149,7 +149,7 @@ export function Chat({ saved, user, cart, order, usual, mentioned, ask, onChange
               <p className="said">{m.user}</p>
               <div className="reply">
                 {last && busy ? <Working tools={m.reply.tools} running={m.running} /> : <Trace tools={m.reply.tools} stats={m.stats} />}
-                {m.reply.basic && <p className="basic small">Genie's AI is not available right now, so this is a basic search, not a conversation. Your food rules still apply.</p>}
+                {m.reply.basic && <p className="basic small">Genie's AI is not available right now, so {m.reply.preview ? "this check was done without it" : "this is a basic search, not a conversation"}. Your food rules still apply.</p>}
                 <Answer reply={m.reply} />
                 {m.error && <Problem message={m.error} {...(last && !busy && { retry: () => void send(m.user, { retry: true }) })} />}
                 {last && !busy && <Found reply={m.reply} cart={cart} onChange={onChange} onReview={review} />}

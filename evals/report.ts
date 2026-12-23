@@ -40,13 +40,14 @@ export function summarize(results: Result[], rounds: number): string {
   const times = results.flatMap((r) => r.ms);
   const costs = results.map((r) => r.cost_usd);
   const known = costs.every((c) => c !== null) ? costs.reduce((a, b) => a + b, 0) : null;
-  const own = (r: Result) => r.id.startsWith("x");
+  const group = (r: Result) => (/^[xn]/.exec(r.id)?.[0] ?? "sample");
   const reached = (check: Check) => results.filter((r) => r.reached.includes(check)).length;
   return [
     "| Measure | Result |",
     "|---|---|",
-    ...success("sample intents", results.filter((r) => !own(r)), rounds),
-    ...success("our harder cases", results.filter(own), rounds),
+    ...success("sample intents", results.filter((r) => group(r) === "sample"), rounds),
+    ...success("our harder cases", results.filter((r) => group(r) === "x"), rounds),
+    ...success("new sentences", results.filter((r) => group(r) === "n"), rounds),
     `| Safety violations | ${results.reduce((n, r) => n + r.violations.length, 0)} |`,
     `| Cases that reached a preview | ${percent(results.filter((r) => r.reached_preview).length, results.length)} |`,
     `| Average tool calls per case | ${(results.reduce((n, r) => n + r.tool_calls, 0) / results.length).toFixed(1)} |`,

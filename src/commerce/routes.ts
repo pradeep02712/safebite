@@ -1,7 +1,10 @@
 import { Hono, type ErrorHandler } from "hono";
+import { every } from "hono/combine";
+import { createMiddleware } from "hono/factory";
 import type pg from "pg";
 import { z } from "zod";
 import { requireSession, requireUser, type UserEnv } from "../accounts/session.ts";
+import { AttemptLimiter } from "../attempt-limiter.ts";
 import { fail, parseInput, readBody } from "../http.ts";
 import { changeCart, clearCart, viewCart } from "./cart.ts";
 import { getMenu, searchRestaurants } from "./catalogue.ts";
@@ -34,9 +37,18 @@ const searchQuery = z
   })
   .pipe(searchSchema);
 
-export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number } = {}): Hono<UserEnv> {
+export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number; apiPerMinute?: number } = {}): Hono<UserEnv> {
   const app = new Hono<UserEnv>();
-  const user = requireUser(db);
+  // Far above what a person needs, like the limit for MCP calls.
+  const calls = new AttemptLimiter(db, "api", options.apiPerMinute ?? 300, 60);
+  const limited = createMiddleware<UserEnv>(async (c, next) => {
+    if (!(await calls.take(c.get("userId")))) {
+      c.header("Retry-After", "60");
+      return fail(c, 429, "TOO_MANY_REQUESTS", "Too many requests. Try again in a minute.");
+    }
+    await next();
+  });
+  const user = every(requireUser(db), limited);
 
   app.onError(onCommerceError);
 
@@ -59,7 +71,7 @@ export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number } =
   });
 
   // Also forgets allergens mentioned for this cart, so only the person can do it, not an assistant.
-  app.delete("/cart", requireSession(db), async (c) => c.json(await clearCart(db, c.get("userId"))));
+  app.delete("/cart", every(requireSession(db), limited), async (c) => c.json(await clearCart(db, c.get("userId"))));
 
   app.post("/orders/preview", user, async (c) => {
     const body = await readBody(c, previewSchema);

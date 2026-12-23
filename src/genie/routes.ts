@@ -111,8 +111,10 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
       const send = (event: { type: string }) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
       const started = performance.now();
       let said = false;
+      let cartChanged = false;
       const emit = (event: GenieEvent) => {
-        said = true;
+        if (event.type === "text" || event.type === "order") said = true;
+        if (event.type === "tool_end" && event.tool.name === "add_to_cart" && event.tool.ok) cartChanged = true;
         void send(event);
       };
       try {
@@ -131,11 +133,12 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
         if (error === "GENIE_BUSY") console.warn("genie is busy:", (err as Error).message);
         else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
         if (error !== "GENIE_OFFLINE") await record((isOutOfQuota(err) ? quota : failures).take("all"));
-        // An answer that broke off halfway is left as it is. Otherwise a plain search is better than nothing.
+        // An answer that broke off in the middle of its text is left as it is. If only tools ran, code finishes the turn:
+        // with a preview when the cart was changed, else with a plain search.
         if (said) return void (await send({ type: "error", error, message } as { type: string }));
         await send({ type: "basic", error } as { type: string });
         try {
-          await answerWithoutModel(options, userId, body.data.message, emit);
+          await answerWithoutModel(options, userId, body.data.message, emit, cartChanged);
           await send({ type: "done", usage: { input_tokens: 0, output_tokens: 0, cost_usd: 0 }, ms: Math.round(performance.now() - started) } as { type: string });
         } catch (err) {
           console.error("basic answer failed:", err);

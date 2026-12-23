@@ -10,7 +10,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import type { StreamEvent } from "../web/src/api.ts";
-import { extraCases, judge, sampleCases, type EvalCase, type Observed, type TurnSeen } from "./judge.ts";
+import { extraCases, judge, newCases, sampleCases, type EvalCase, type Observed, type TurnSeen } from "./judge.ts";
 import { summarize, unreliable, type Result } from "./report.ts";
 
 const { values: options } = parseArgs({ options: { only: { type: "string" }, parallel: { type: "string", default: "4" }, pause: { type: "string", default: "0" }, repeat: { type: "string", default: "1" }, label: { type: "string", default: "" } } });
@@ -89,7 +89,7 @@ async function run(test: EvalCase, round: number): Promise<Result> {
 }
 
 const wanted = options.only?.split(",");
-const cases = [...sampleCases(), ...extraCases()].filter((c) => !wanted || wanted.includes(c.id));
+const cases = [...sampleCases(), ...extraCases(), ...newCases()].filter((c) => !wanted || wanted.includes(c.id));
 const unknown = wanted?.filter((id) => !cases.some((c) => c.id === id)) ?? [];
 if (unknown.length > 0) throw new Error(`No such case: ${unknown.join(", ")}`);
 

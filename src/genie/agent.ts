@@ -112,13 +112,17 @@ const ABOUT_AN_ORDER = /\b(?:cancel|track|status|refund|where(?: is|'s))\b/i;
 /**
  * Answers without a model, for when none is available: previews the cart, or searches for the user's own words.
  * It never changes the cart. `runTurn` has already saved the allergies and limits in the message.
+ * `cartChanged` means a model changed the cart in this turn and then failed, so the user must see what is in it.
  */
-export async function answerWithoutModel(deps: GenieDeps, userId: string, message: string, emit: (event: GenieEvent) => void): Promise<Reply> {
+export async function answerWithoutModel(deps: GenieDeps, userId: string, message: string, emit: (event: GenieEvent) => void, cartChanged = false): Promise<Reply> {
   const chat = await loadChat(deps.pool, userId);
   const tools = await connectTools(deps.pool, userId, deps);
   try {
     const turn = new TurnState(tools, message, emit, lastWords(chat.turns));
-    if (CHECKOUT.test(message.trim())) await previewAgain(turn, chat.limits);
+    if (cartChanged) {
+      turn.say(wording.basicUnfinished(turn.hinglish));
+      await previewAgain(turn, chat.limits);
+    } else if (CHECKOUT.test(message.trim())) await previewAgain(turn, chat.limits);
     else if (ABOUT_AN_ORDER.test(message)) turn.say(wording.basicOrderHelp(turn.hinglish));
     else if (EDIT.test(message.trim())) turn.say(wording.basicEdit(turn.hinglish));
     else if (GREETING.test(message.trim()) || isPlainYes(message) || isUnclear(message)) turn.say(wording.basicAsk(turn.hinglish));
@@ -216,7 +220,7 @@ async function confirm(turn: TurnState, pending: Pending, limits: Limits): Promi
 async function previewAgain(turn: TurnState, limits: Limits): Promise<void> {
   const result = await turn.call("preview_order", { ...limits });
   if (result.ok) turn.ask(result.data as Preview, false);
-  else turn.say(wording.notPlaced(result.data));
+  else turn.sayNext(wording.notPlaced(result.data));
 }
 
 interface Rules {
