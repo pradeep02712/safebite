@@ -17,6 +17,23 @@ describe("normalizeToolCall", () => {
     }
   });
 
+  it("reads numbers, yes or no, and lists sent as text", () => {
+    expect(normalizeToolCall(call("search_restaurants", { query: "300", maxPrice: "₹1,300", veg: "True", max_eta: "30 mins", allergens: "peanuts, soy and egg", cuisine: null }))).toEqual(
+      call("search_restaurants", { query: "300", max_price: 1300, veg_only: true, max_eta_minutes: 30, exclude_allergens: ["peanuts", "soy", "egg"] }),
+    );
+    expect(normalizeToolCall(call("add_to_cart", { restaurant_id: "R001", items: [{ dish_id: "D0001", quantity: "2" }] }))).toEqual(
+      call("add_to_cart", { restaurant_id: "R001", dish_id: "D0001", quantity: 2 }),
+    );
+  });
+
+  it("leaves anything unclear for the schema to refuse", () => {
+    const unclear = { quantity: "two", replace_cart: "maybe", dish_id: "D0001" };
+    expect(normalizeToolCall(call("add_to_cart", unclear))).toEqual(call("add_to_cart", unclear));
+    const several = { items: [{ dish_id: "D0001" }, { dish_id: "D0002" }] };
+    expect(normalizeToolCall(call("add_to_cart", several))).toEqual(call("add_to_cart", several));
+    for (const total of ["", "yes", "-5", "1 2"]) expect(normalizeToolCall(call("place_order", { confirm_total: total }))).toEqual(call("place_order", { confirm_total: total }));
+  });
+
   it("leaves everything else untouched", () => {
     const messages = [null, [], "x", { method: "tools/list" }, call("view_cart", { id: 1 }), call("constructor", { id: 1 }), call("add_to_cart", null)];
     for (const message of messages) expect(normalizeToolCall(message)).toBe(message);

@@ -94,7 +94,11 @@ describe.each(Object.entries(connectors))("%s", (_name, connect) => {
     expect((await call({ item_id: "D0001", qty: 2 })).structuredContent).toEqual({ user: "user-a", dish_id: "D0001", quantity: 2 });
   });
 
-  it.each([0, -1, 1.5, 21, "2"])("rejects quantity %j before the handler runs", async (quantity) => {
+  it("accepts a number sent as text", async () => {
+    expect((await call({ dish_id: "D0001", quantity: "2" })).structuredContent).toEqual({ user: "user-a", dish_id: "D0001", quantity: 2 });
+  });
+
+  it.each([0, -1, 1.5, 21, "two", "21"])("rejects quantity %j before the handler runs", async (quantity) => {
     const result = await call({ dish_id: "D0001", quantity });
     expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toContain("quantity");

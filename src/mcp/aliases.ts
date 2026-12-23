@@ -1,6 +1,6 @@
 /**
  * Clients that do not read our tool schemas may send near-miss argument names (`itemId` for
- * `dish_id`). Known variants are renamed before schema validation, so the published schemas stay
+ * `dish_id`), or numbers as text. Known variants are renamed before schema validation, so the published schemas stay
  * clean. A canonical name that is present always wins.
  */
 const ALIASES: Record<string, Record<string, string>> = {
@@ -23,12 +23,28 @@ const ALIASES: Record<string, Record<string, string>> = {
   cancel_order: { id: "order_id" },
 };
 
+const NUMBERS = new Set(["max_price", "min_rating", "max_eta_minutes", "min_spice", "max_spice", "limit", "quantity", "max_total", "confirm_total"]);
+const BOOLEANS = new Set(["veg_only", "replace_cart"]);
+
+/** "₹300", "2" and "true" say plainly what they mean. Anything less clear is left for the schema to refuse. */
+function plainValue(key: string, value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const text = value.trim().toLowerCase();
+  if (NUMBERS.has(key)) {
+    const amount = /^(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(?:rs|rupees|mins?|minutes?)?$/.exec(text.replace(/(\d),(?=\d{3}\b)/g, "$1"));
+    return amount ? Number(amount[1]) : value;
+  }
+  if (BOOLEANS.has(key)) return text === "true" ? true : text === "false" ? false : value;
+  if (key === "exclude_allergens") return text.split(/\s*(?:,|;|\band\b)\s*/).filter(Boolean);
+  return value;
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 const snakeCase = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 
-/** Returns the JSON-RPC message with tool arguments renamed; anything else is returned untouched. */
+/** Returns the JSON-RPC message with tool arguments renamed and read as the types they stand for; anything else is returned untouched. */
 export function normalizeToolCall(message: unknown): unknown {
   if (!isObject(message) || message.method !== "tools/call" || !isObject(message.params)) return message;
   const { name, arguments: args } = message.params;
@@ -36,11 +52,16 @@ export function normalizeToolCall(message: unknown): unknown {
 
   const aliases = ALIASES[name]!;
   const renamed: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(args)) {
+  // Some clients send a list even for one dish. Several dishes need several calls, so that each gets its own answer.
+  const [only, ...more] = name === "add_to_cart" && Array.isArray(args.items) ? args.items : [];
+  const { items: _, ...rest } = args;
+  const given = isObject(only) && more.length === 0 ? { ...rest, ...only } : args;
+  for (const [key, value] of Object.entries(given)) {
+    if (value === null) continue; // The same as leaving it out.
     const snake = snakeCase(key);
     const canonical = Object.hasOwn(aliases, snake) ? aliases[snake]! : snake;
-    if (canonical !== key && (Object.hasOwn(args, canonical) || Object.hasOwn(renamed, canonical))) continue;
-    renamed[canonical] = value;
+    if (canonical !== key && (Object.hasOwn(given, canonical) || Object.hasOwn(renamed, canonical))) continue;
+    renamed[canonical] = plainValue(canonical, value);
   }
   return { ...message, params: { ...message.params, arguments: renamed } };
 }
