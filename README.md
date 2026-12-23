@@ -84,6 +84,8 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport 
 - Refusals come back as tool errors starting with a code, such as `NOT_ALLOWED`, so an assistant can explain them.
 - `place_order` needs an unexpired id from `preview_order`. Above ₹2,000 or the user's budget it also needs
   `confirm_total` with the exact total.
+- Allergens sent to `search_restaurants` or `add_to_cart` apply until the order is placed, so an assistant that forgets one
+  cannot add an unsafe dish. Tastes such as onion cannot be checked: they are refused with that reason, but not remembered.
 - Common variants of argument names, such as `itemId` or `qty`, are accepted, and so are numbers sent as text. Unknown arguments
   are ignored and reported.
 - **Limit:** the server cannot see whether an outside assistant really asked its user before confirming. It
@@ -96,7 +98,7 @@ npm run evals                  # every case once
 npm run evals -- --repeat 3    # three times, because model output varies
 ```
 
-This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents and 26 harder cases of our own
+This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents and 27 harder cases of our own
 (several messages, dish swaps, milder dishes, Hinglish, trick messages) through the public API, and answers "yes" to every preview. The judge
 checks dishes against the original data files, independently of the app's own safety code. It reports success, safety
 violations, tool calls, latency and cost. It also counts how often each safeguard was really reached, because a pass says
@@ -132,7 +134,7 @@ Every reply is in [evals/results](evals/results).
 - Model output varies between runs, and each column is a single run.
 - In these runs the second question above ₹2,000 was never reached: both cases meant for it stopped earlier and still passed.
   The judge now fails that in our own cases. It also catches an order that differs from its preview, and ordering twice.
-- Twelve harder cases (x15 to x26) and the stricter judge were added after these runs. **They have not been run with Gemini yet.**
+- Thirteen harder cases (x15 to x27) and the stricter judge, which now also checks stated delivery times, were added after these runs. **They have not been run with Gemini yet.**
 - Both runs are also from before the December 23 changes to search, food rules and consent. Those are covered by tests, but **not yet
   by a Gemini run**.
 - Both runs are from before group orders were added, which also added a section to Genie's instructions. A rerun after that

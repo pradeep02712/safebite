@@ -208,6 +208,7 @@ details.card > :not(summary) { margin-top: 10px; }
 .cuisines button { border: 0; background: none; padding: 0 0 6px; width: 122px; display: grid; justify-items: center; gap: 2px; line-height: 1.2; }
 .cuisines .art { width: 122px; height: 122px; margin-block: -8px -12px; transition: transform 0.25s var(--settle); }
 .placed { display: flex; align-items: center; gap: 18px; padding: 10px 26px 10px 14px; background: var(--mist); border-radius: 18px; line-height: 1.35; }
+.placed .progress { display: grid; gap: 8px; min-width: 190px; }
 .plates { display: flex; }
 .plates .art { width: 92px; height: 92px; }
 .plates .art + .art { margin-left: -28px; }

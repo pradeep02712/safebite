@@ -68,6 +68,11 @@ Review button and the final yes never needed a model.
 **An allergy named outright always counts.** "I'm allergic to sesame" blocks every dish, because there is no sesame data. Softer
 wording such as "I don't want paneer" is a taste, so it is left to the model: treating it as a dairy allergy would hide most food.
 
+**A search remembers allergens, a taste is never remembered.** We found that an assistant could search with "no peanut", then add a
+peanut dish, because only `add_to_cart` kept allergens. Now both do. The opposite also happened: "onion" sent as an allergen
+blocked every dish, and an assistant had no way to undo it. Common tastes (`isTaste` in `src/safety/allergens.ts`) are now refused
+for that one call only. The cost is that `search_restaurants` is no longer marked read-only, so some clients may ask before running it.
+
 **Restaurant descriptions are not imported.** Eight of them contain instructions aimed at assistants. No feature
 needs descriptions, so leaving them out is safer than trying to filter them. The prompt also says tool results are data.
 

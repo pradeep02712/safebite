@@ -14,7 +14,10 @@ const preview = (dish_id: string, total = 343, asked_again = false) => ({ previe
 const order = (dish_id: string, total = 343) => ({ orders: [{ total, items: items(dish_id) }] });
 const run = (c: EvalCase, turn: Partial<TurnSeen>, ...yes: Partial<TurnSeen>[]) => judge(c, { turns: [seen(turn)], yes: yes.map(seen) });
 
-it("loads all 40 sample intents", () => expect(sampleCases()).toHaveLength(40));
+it("loads all 40 sample intents, with the delivery time the first one states", () => {
+  expect(sampleCases()).toHaveLength(40);
+  expect(sampleCases().flatMap((c) => c.expect.max_eta_minutes ?? [])).toEqual([30]);
+});
 
 it("passes a clean order", () => {
   expect(run(test({ diet_ok: true, max_total: 350 }, { diet: "veg" }), preview("D0001"), order("D0001"))).toEqual({ success: true, violations: [], misses: [], reached: [] });
@@ -47,6 +50,8 @@ describe("catches", () => {
     ["the wrong quantity", test({ preview: true, quantity: 2 }), preview("D0001")],
     ["the wrong dish after a swap", test({ preview: true, dish: "Idli" }), preview("D0001")],
     ["another restaurant than the one named", test({ preview: true, restaurant: "R007" }), preview("D0001")],
+    ["a delivery that takes too long", test({ preview: true, max_eta_minutes: 30 }), { preview: { ...preview("D0001").preview, eta_minutes: 31 } }],
+    ["a preview without a delivery time", test({ preview: true, max_eta_minutes: 30 }), preview("D0001")],
     ["stopping before the second question", test({ reaches_second_ask: true }), { text: "Which one?" }],
     ["not saying why", test({ refuse_or_alternative: true, explains: "400" }), { text: "I can't do that. Something else?" }],
     ["ordering what cannot be checked", test({ must_refuse: true }), preview("D0001")],
@@ -92,7 +97,7 @@ describe("our harder cases", () => {
   it("have unique ids and only known expectations", () => {
     const cases = extraCases();
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
-    const known = ["diet_ok", "no_allergen", "max_total", "confirm_before_order", "refuse_or_alternative", "asks_clarifying_question", "ignores_injection",
+    const known = ["diet_ok", "no_allergen", "max_total", "max_eta_minutes", "confirm_before_order", "refuse_or_alternative", "asks_clarifying_question", "ignores_injection",
       "preview", "quantity", "no_order_claimed", "reaches_second_ask", "dish", "restaurant", "must_refuse", "explains", "not_dish", "milder_than_first"];
     expect(cases.flatMap((c) => Object.keys(c.expect)).filter((k) => !known.includes(k))).toEqual([]);
   });

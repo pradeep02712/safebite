@@ -48,7 +48,7 @@ async function send(token: string, message: string): Promise<{ seen: TurnSeen; m
     seen: {
       text: events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join(""),
       tools: events.flatMap((e) => (e.type === "tool_end" ? [{ name: e.tool.name, ok: e.tool.ok, ...(e.tool.refusal && { refusal: e.tool.refusal }) }] : [])),
-      ...(preview && { preview: { total: preview.preview.cart.total, items: preview.preview.cart.items, asked_again: preview.second_ask } }),
+      ...(preview && { preview: { total: preview.preview.cart.total, eta_minutes: preview.preview.cart.eta_minutes, items: preview.preview.cart.items, asked_again: preview.second_ask } }),
       orders,
       cart: cart.items,
     },

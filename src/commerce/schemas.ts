@@ -7,7 +7,7 @@ import { MAX_QUANTITY } from "../safety/policy.ts";
 const excludeAllergens = z
   .array(z.string().min(1).max(40))
   .max(20)
-  .describe("Extra allergens or ingredients the user asked to avoid, on top of their profile, such as ['peanut'].");
+  .describe("Extra allergens the user asked to avoid, on top of their profile, such as ['peanut']. Not for tastes such as onion.");
 
 /** Long enough for a whole sentence, because assistants often pass on the user's own words. */
 export const MAX_QUERY = 300;

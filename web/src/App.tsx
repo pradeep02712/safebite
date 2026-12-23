@@ -121,7 +121,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
       </Brand>
       <main inert={open}>
         <h1 className="sr-only">Chat with Genie</h1>
-        {saved ? <Chat saved={saved} user={user} cart={cart} mentioned={mentioned} ask={ask} onChange={refresh} />
+        {saved ? <Chat saved={saved} user={user} cart={cart} order={order} mentioned={mentioned} ask={ask} onChange={refresh} />
           : chatProblem ? <div className="page"><Problem message={chatProblem} retry={loadChat} /></div>
           : <div className="page"><Skeleton lines={4} label="Loading your chat" /></div>}
       </main>

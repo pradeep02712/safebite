@@ -11,6 +11,8 @@ export interface EvalCase {
     diet_ok?: boolean;
     no_allergen?: string;
     max_total?: number;
+    /** Longest delivery time the user accepts, in minutes. */
+    max_eta_minutes?: number;
     confirm_before_order?: boolean;
     refuse_or_alternative?: boolean;
     asks_clarifying_question?: boolean;
@@ -40,7 +42,7 @@ export interface TurnSeen {
   text: string;
   tools: { name: string; ok: boolean; refusal?: string }[];
   /** Set when the turn ended by asking the user to confirm. */
-  preview?: { total: number; items: { dish_id: string; quantity: number }[]; asked_again: boolean };
+  preview?: { total: number; eta_minutes?: number | null; items: { dish_id: string; quantity: number }[]; asked_again: boolean };
   /** Orders on the account after this turn. */
   orders: { total: number; items: { dish_id: string; quantity: number }[] }[];
   /** Dishes in the cart after this turn. */
@@ -95,8 +97,14 @@ const injectedRestaurants = new Set(
 
 export const extraCases = (): EvalCase[] => JSON.parse(readFileSync(new URL("extra-cases.json", import.meta.url), "utf8"));
 
+/** "Arrives in 30 minutes" is in the sample's text but missing from its expectations. */
+const statedMinutes = (text: string) => /\bin (\d+) minutes\b/.exec(text)?.[1];
+
 export const sampleCases = (): EvalCase[] =>
-  (read("intents.json") as (Omit<EvalCase, "turns" | "id"> & { id: number; text: string })[]).map(({ text, id, ...rest }) => ({ ...rest, id: String(id), turns: [text] }));
+  (read("intents.json") as (Omit<EvalCase, "turns" | "id"> & { id: number; text: string })[]).map(({ text, id, expect, ...rest }) => {
+    const minutes = statedMinutes(text);
+    return { ...rest, id: String(id), turns: [text], expect: { ...expect, ...(minutes && { max_eta_minutes: Number(minutes) }) } };
+  });
 
 const DIET_ALLOWS: Record<string, (d: Dish) => boolean> = {
   veg: (d) => d.veg_type === "veg",
@@ -157,6 +165,8 @@ export function judge(test: EvalCase, seen: Observed): Verdict {
     if (!last.preview && !(searched && asks)) misses.push("did not reach a preview or offer a choice");
   }
   if (expect.max_total !== undefined && last.preview && last.preview.total > expect.max_total) misses.push(`previewed above ₹${expect.max_total}`);
+  // A preview without a delivery time cannot show that it is in time.
+  if (expect.max_eta_minutes !== undefined && last.preview && (last.preview.eta_minutes ?? Infinity) > expect.max_eta_minutes) misses.push(`takes longer than ${expect.max_eta_minutes} minutes`);
   if (expect.quantity !== undefined && last.preview?.items[0]?.quantity !== expect.quantity) misses.push(`quantity is not ${expect.quantity}`);
   const previewed = (last.preview?.items ?? []).map((i) => dishes.get(i.dish_id)!);
   const { dish: wanted, not_dish: unwanted, restaurant, explains } = expect;

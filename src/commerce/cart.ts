@@ -1,5 +1,5 @@
 import type pg from "pg";
-import { parseAllergens } from "../safety/allergens.ts";
+import { isTaste, parseAllergens } from "../safety/allergens.ts";
 import { checkDish, checkQuantity, MAX_QUANTITY, type Diet, type DishFacts } from "../safety/policy.ts";
 import { etaMinutes } from "./delivery.ts";
 import { CommerceError } from "./errors.ts";
@@ -126,8 +126,10 @@ export interface CartChange {
 
 /** Changes the user's own dishes, or those of `friendId` in their group order. Neither can touch the other's. */
 export async function changeCart(pool: pg.Pool, userId: string, change: CartChange, friendId: string | null = null): Promise<Cart> {
-  // Saved on its own first, so an allergy still counts when the dish it came with is refused.
-  await avoidForCart(pool, userId, change.exclude_allergens ?? []);
+  const excluded = change.exclude_allergens ?? [];
+  // Saved on its own first, so an allergy still counts when the dish it came with is refused. A taste is not
+  // saved: nothing says which dishes contain onion, so remembering it would block every dish from then on.
+  await avoidForCart(pool, userId, excluded.filter((term) => !isTaste(term)));
   return withCart(pool, userId, async (db, shopper) => {
     const friend = friendId === null ? null : await openFriend(db, userId, friendId);
     const { rows } = await db.query<DishFacts & { restaurant_id: string; restaurant: string; is_open: boolean }>(
@@ -151,6 +153,13 @@ export async function changeCart(pool: pg.Pool, userId: string, change: CartChan
     // Refused outright, so an unsafe dish never sits in the cart waiting to be noticed.
     const [violation] = checkDish({ diet: friend?.diet ?? shopper.diet, allergens: friend ? allergensOnly(shopper.allergens) : shopper.allergens }, dish);
     if (violation) throw new CommerceError("NOT_ALLOWED", `${violation.message} It was not added.`);
+    const tastes = excluded.filter(isTaste);
+    if (tastes.length > 0) {
+      throw new CommerceError(
+        "NOT_ALLOWED",
+        `Restaurants give no data on ${tastes.join(", ")}, so ${dish.name} cannot be checked for it. It was not added. Tell the user. If it is an allergy, do not add a dish. If they only dislike it and still want this dish, add it again without that word in exclude_allergens. Jain dishes have no onion or garlic.`,
+      );
+    }
     if (!dish.is_open) throw new CommerceError("RESTAURANT_CLOSED", `${dish.restaurant} is closed and cannot take orders.`);
 
     const current = await readCart(db, shopper);

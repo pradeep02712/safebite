@@ -93,6 +93,35 @@ describe.concurrent("allergen and diet traps", () => {
     expect(data.restaurants.flatMap((r: any) => r.top_dishes).every((d: any) => d.veg_type !== "nonveg")).toBe(true);
   });
 
+  it("an allergy named only in a search still applies when adding a dish, until the order is placed", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    const peanut = await findDish(`${IN_BENGALURU} and 'peanut' = any(d.allergens)`);
+    await call("search_restaurants", { query: "rice", exclude_allergens: ["groundnuts"] });
+    expect((await call("add_to_cart", { dish_id: peanut.id })).error).toBe("NOT_ALLOWED");
+    expect((await call("add_to_cart", { dish_id: "D0001" })).data.avoiding).toEqual(["peanut"]);
+    const { data } = await call("preview_order");
+    expect((await call("place_order", { confirmation_id: data.confirmation_id })).data.status).toBe("PLACED");
+    expect((await call("add_to_cart", { dish_id: peanut.id })).error).toBeUndefined();
+  });
+
+  it("a taste sent as an allergen is refused once, and does not lock the cart", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    const refused = await call("add_to_cart", { dish_id: "D0001", exclude_allergens: ["Onions", "peanut"] });
+    expect(refused).toMatchObject({ error: "NOT_ALLOWED", text: expect.stringContaining("Onions") });
+    const jain = (await call("search_restaurants", { query: "rice", exclude_allergens: ["onion"] })).data.restaurants.flatMap((r: any) => r.top_dishes.map((d: any) => d.dish_id));
+    expect(jain.length).toBeGreaterThan(0);
+    expect((await pool.query("select 1 from dishes where id = any($1) and not jain_friendly", [jain])).rowCount).toBe(0);
+    expect((await call("search_restaurants", { query: "rice", exclude_allergens: ["green chilli"] })).data.note).toContain("chilli");
+    // The real allergen in the same call is kept.
+    expect((await call("add_to_cart", { dish_id: "D0001" })).data.avoiding).toEqual(["peanut"]);
+    expect((await call("add_to_cart", { dish_id: "D0001", mode: "set", quantity: 0, exclude_allergens: ["onion"] })).data.items).toEqual([]);
+  });
+
+  it("an allergy without data keeps blocking after it was named once", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    for (const args of [{ exclude_allergens: ["sesame"] }, {}]) expect((await call("add_to_cart", { dish_id: "D0001", ...args })).error).toBe("NOT_ALLOWED");
+  });
+
   it("an allergy mentioned only in conversation is enforced through to ordering", async ({ expect }) => {
     const call = await grader({ diet: "nonveg" });
     await call("add_to_cart", { dish_id: "D0003", exclude_allergens: ["egg"] });

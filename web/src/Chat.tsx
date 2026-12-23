@@ -4,6 +4,7 @@ import { DishArt, DishName } from "./Bill.tsx";
 import { Mark } from "./marks.tsx";
 import { describeRules, label, markFor } from "./ProfileFields.tsx";
 import { Shelf, Start } from "./Shelf.tsx";
+import { isFinished, NOW, STAGES } from "./stages.ts";
 import { ConfirmButton, Problem } from "./ui.tsx";
 import { ORDER_OPENING } from "../../src/genie/wording.ts";
 import { useSpeech } from "./speech.ts";
@@ -41,6 +42,8 @@ interface Props {
   saved: SavedChat;
   user: User;
   cart: Cart | undefined;
+  /** The latest order, updated as its status changes. */
+  order: Order | null;
   /** Allergens named in this chat, on top of the profile. */
   mentioned: string[];
   /** Something to say on the user's behalf, from a button elsewhere on the page. */
@@ -48,7 +51,7 @@ interface Props {
   onChange: () => Promise<void>;
 }
 
-export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
+export function Chat({ saved, user, cart, order, mentioned, ask, onChange }: Props) {
   const [messages, setMessages] = useState<Message[]>(saved.turns);
   const [pending, setPending] = useState(saved.pending);
   const [text, setText] = useState("");
@@ -146,7 +149,7 @@ export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
                 <Answer reply={m.reply} />
                 {m.error && <Problem message={m.error} {...(last && !busy && { retry: () => void send(m.user, { retry: true }) })} />}
                 {last && !busy && <Found reply={m.reply} cart={cart} onChange={onChange} onReview={review} />}
-                {m.reply.order && <Placed order={m.reply.order} />}
+                {m.reply.order && <Placed order={m.reply.order} live={order?.order_id === m.reply.order.order_id ? order : null} />}
                 {m.reply.preview && (
                   <PreviewCard
                     preview={m.reply.preview}
@@ -217,12 +220,19 @@ function Found({ reply, ...shelf }: { reply: Reply; cart: Cart | undefined; onCh
   return dishes && !settled ? <Shelf dishes={dishes} {...shelf} /> : null;
 }
 
-const Placed = ({ order }: { order: Order }) => (
-  <div className="placed">
-    <div className="plates">{order.items.slice(0, 4).map((i) => <DishArt key={`${i.dish_id} ${i.for}`} name={i.name} />)}</div>
-    <p><strong>Order placed</strong><br />{order.restaurant.name} has it now.</p>
-  </div>
-);
+/** Follows the order while it is the latest one. The conversation is a live log, so screen readers hear each change. */
+function Placed({ order, live }: { order: Order; live: Order | null }) {
+  const reached = live ? Object.keys(STAGES).indexOf(live.status) : -1;
+  return (
+    <div className="placed">
+      <div className="plates">{order.items.slice(0, 4).map((i) => <DishArt key={`${i.dish_id} ${i.for}`} name={i.name} />)}</div>
+      <div className="progress">
+        <p><strong>{live ? NOW[live.status] : "Order placed"}</strong><br />{order.restaurant.name}</p>
+        {live && !isFinished(live.status) && <div className="bar" aria-hidden="true">{Object.keys(STAGES).slice(1).map((status, i) => <span key={status} className={i < reached ? "done" : i === reached ? "now" : ""} />)}</div>}
+      </div>
+    </div>
+  );
+}
 
 /** What Genie did, including what the safety rules refused. */
 function Trace({ tools, stats }: { tools: ToolTrace[]; stats: Message["stats"] }) {

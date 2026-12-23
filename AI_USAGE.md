@@ -23,6 +23,8 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 | One eval case named a restaurant that does not exist, so its pass meant nothing | Checking the replies against the data | It now names a restaurant with injected text |
 | Browsers could keep showing an old copy of the web app after an update | Using the app in a browser after a rebuild | The page is now checked for a new version on every visit |
 | Genie switched restaurants in a group order and deleted a friend's dish, against its instructions | Trying a group order with the real model | The cart code now refuses it |
+| A peanut allergy given only to the search tool was forgotten when a dish was added | Trying to break the live MCP server | Search now keeps allergens until the order is placed |
+| "Onion" sent as an allergen blocked every dish, with no way back for an assistant | The same check | Tastes are refused for one call and not remembered |
 
 ## How to check the claims
 

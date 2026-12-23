@@ -34,6 +34,13 @@ export function parseAllergen(term: string): readonly Avoidable[] | null {
   return null;
 }
 
+/**
+ * Things people usually leave out because of taste. Assistants send them as allergens as well. Everything else
+ * without data, such as sesame, may be a real allergy.
+ */
+const TASTE = /^(?:(?:red|green|spring|raw) )?(?:onions?|garlic|pyaa?z|lahsun|lehsun|ginger|adrak|chill?i(?:e?s)?|mirchi?|spic(?:e|es|y)|pepper|coriander|cilantro|dhaniya|tomato(?:es)?|potato(?:es)?|aloo|capsicum|sugar|salt|oil)$/;
+export const isTaste = (term: string): boolean => TASTE.test(term.trim().toLowerCase().replace(/[\s_-]+/g, " "));
+
 /** Splits free-form terms into labels we can check and terms we cannot. */
 export function parseAllergens(terms: readonly string[]): { known: Avoidable[]; unknown: string[] } {
   const known = new Set<Avoidable>();
