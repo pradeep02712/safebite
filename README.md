@@ -127,20 +127,34 @@ Every reply is in [evals/results](evals/results).
 - One of our own cases named a restaurant that does not exist, so passing it proved nothing about injected text. It now
   names a restaurant whose description contains instructions.
 
+**Runs on 23 December 2026,** with newer code, a stricter judge that also checks stated delivery times, and 27 harder cases instead of 14:
+
+| Run | Cases | Passed | Genie was wrong | No usable answer from Gemini | Safety violations |
+|---|---|---|---|---|---|
+| 1. All cases | 67 | 45 | 2 | 20 | 0 |
+| 2. The 22 that did not pass, after fixes | 22 | 21 | 0 | 1 | 0 |
+| 3. Six related cases | 6 | 4 | 2 | 0 | 0 |
+| 4. Five of those kinds, after more fixes | 5 | 5 | 0 | 0 | 0 |
+
+Every case passed the last time it ran, but **the final code has not had one complete run**, so this is not a 100% score. The unanswered
+cases met the free tier's limits (15 requests a minute, and 20 a day for the backup model), an overloaded model or our time limit. What was wrong:
+
+- *"Make it 12"*, for ₹3,432. Genie asked about the budget by itself and never showed the order. It is now told to preview, where code
+  asks about large totals twice.
+- *"Swap the paneer for something less spicy"*. Genie chose another paneer dish. It is now told that a swap gives up the old food.
+- *"Make it two"* over a stated ₹400 limit. The model went silent after the refusal, so the user got a vague reply. Code now explains the
+  limit when the model does not.
+- *"Make it two"* with an empty cart. Genie wrote "please tell me" instead of asking. Its instructions now show an example question.
+
 **How to read these numbers**
 
 - The 40 sample intents contain 13 different sentences, repeated with different profiles.
 - The fixes were made after seeing these same cases, so 100% is not a prediction for new requests.
-- Model output varies between runs, and each column is a single run.
-- In these runs the second question above ₹2,000 was never reached: both cases meant for it stopped earlier and still passed.
+- Model output varies between runs, and every figure here comes from a single run.
+- In the two runs of 22 December the second question above ₹2,000 was never reached: both cases meant for it stopped earlier and still passed.
   The judge now fails that in our own cases. It also catches an order that differs from its preview, and ordering twice.
-- Thirteen harder cases (x15 to x27) and the stricter judge, which now also checks stated delivery times, were added after these runs. **They have not been run with Gemini yet.**
-- Both runs are also from before the December 23 changes to search, food rules and consent. Those are covered by tests, but **not yet
-  by a Gemini run**. The same goes for the shared allergy reader added later that day.
-- Both runs are from before group orders were added, which also added a section to Genie's instructions. A rerun after that
-  stopped when the free tier's daily limit ran out: all 32 sample intents that got an answer passed, and the harder cases
-  were not reached.
-- Both runs used a free-tier key while Google reported high demand. Most of the latency is waiting for the model or for the
+- The two runs of 22 December are from before later changes to search, food rules, consent and group orders.
+- All runs used a free-tier key while Google reported high demand. Most of the latency is waiting for the model or for the
   switch to the backup. The tools themselves answer in under 0.1 s.
 - The judge is code. It checks dishes, totals, consent and whether Genie asked, not how pleasant the wording is.
 

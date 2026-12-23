@@ -80,7 +80,7 @@ export const cartOutput = z.object({
   restaurant: z.object({ restaurant_id: z.string(), name: z.string(), city: z.string() }).nullable(),
   items: z.array(item),
   total: z.number().describe("Exactly what is charged, in rupees. There are no other fees."),
-  over_budget_by: z.number().optional().describe("Rupees above the user's usual budget. Tell the user before going on."),
+  over_budget_by: z.number().optional().describe("Rupees above the user's usual budget. Go on to preview_order, then tell the user, who must agree to the exact total."),
   eta_minutes: z.number().nullable(),
   avoiding: z.array(z.string()),
   issues: z.array(

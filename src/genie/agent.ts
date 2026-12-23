@@ -295,7 +295,10 @@ async function converse(turn: TurnState, model: LanguageModel, context: { system
 
   const said = turn.text;
   if (preview) turn.ask(preview, false);
-  else if (said.trim() === "") turn.say(wording.STUCK);
+  else if (said.trim() === "") {
+    const last = turn.trace.at(-1);
+    turn.say(last?.name === "preview_order" && /^(?:OVER_LIMIT|TOO_SLOW)/.test(last.refusal ?? "") ? wording.overLimit(last.refusal!, turn.hinglish) : wording.STUCK);
+  }
   const added = turn.text.slice(said.length).trim();
   const messages = (await result.responseMessages) as ModelMessage[];
   return added === "" ? messages : [...messages, { role: "assistant", content: added }];

@@ -234,6 +234,14 @@ describe("limits stated earlier in the chat", () => {
     expect((await p.say("yes")).order).toMatchObject({ total: 686 });
   });
 
+  it("are explained by code when the model says nothing, and a yes still lifts them", async () => {
+    const p = await person();
+    const silent = () => scriptedModel({ call: [["add_to_cart", { dish_id: "D0001", quantity: 2, mode: "set" }], ["preview_order", {}]] }, { say: "" });
+    const reply = await p.say("two dosas under 400", silent());
+    expect(reply.text).toBe("The total is ₹686, above the limit of ₹400 you gave. Shall I go over that limit, or would you like something else?");
+    expect((await p.say("yes", scriptedModel({ call: [["preview_order", {}]] }))).preview!.cart.total).toBe(686);
+  });
+
   it("are not lifted by a yes to some other question", async () => {
     const p = await person();
     await p.say("a dosa under 300", scriptedModel({ say: "A plain one?" }));

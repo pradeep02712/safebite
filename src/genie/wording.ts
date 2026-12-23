@@ -35,6 +35,12 @@ export const unclear = (hinglish: boolean): string =>
 
 export const notPlaced = (reason: string): string => `I could not place this order. ${reason.replace(/^[A-Z_]+: /, "")}`;
 
+/** For a preview refused over a limit, when the model adds nothing. A "yes" to this question lifts the limit. */
+export function overLimit(refusal: string, hinglish: boolean): string {
+  const why = refusal.replace(/^[A-Z_]+: /, "").replace("the user", "you");
+  return hinglish ? `${why} Kya limit se upar chalega, ya kuch aur dekhein?` : `${why} Shall I go over that limit, or would you like something else?`;
+}
+
 export const STUCK = "I could not finish that. Could you tell me the dish or cuisine you want in a few words?";
 
 /** What a plain search found, while no model is available. It must never sound like a conversation. */
