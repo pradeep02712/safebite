@@ -1,4 +1,5 @@
 import { dynamicTool, isStepCount, jsonSchema, streamText, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
+import type { WeatherSource } from "./weather.ts";
 import type pg from "pg";
 import { avoidForCart } from "../commerce/cart.ts";
 import type { SearchResult } from "../commerce/catalogue.ts";
@@ -33,6 +34,8 @@ export interface GenieDeps {
   /** Missing when no API key is configured. Confirming a previewed order still works. */
   model?: LanguageModel;
   stageSeconds?: number;
+  /** Current weather, for suggestions. Without it Genie suggests by the time of day only. */
+  weather?: WeatherSource;
 }
 
 export interface TurnInput {
@@ -85,7 +88,7 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
       await saveChat(deps.pool, userId, { ...chat, pending: null, avoiding, limits });
       if (!deps.model) throw new GenieOffline();
       messages = await converse(turn, deps.model, {
-        system: await instructions(deps.pool, userId, avoiding, limits),
+        system: await instructions(deps.pool, userId, avoiding, limits, deps.weather),
         history: modelHistory(chat.turns),
         rules: { allergens: avoiding, limits },
       });

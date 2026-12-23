@@ -1,10 +1,15 @@
 # Order from Claude, Cursor or another assistant
 
-SafeBite works with any assistant that supports MCP over HTTP and can send a bearer token.
-Setup takes about two minutes. Orders, restaurants and payments here are sample data.
+SafeBite works with any assistant that supports MCP over HTTP. Setup takes about two minutes.
+Orders, restaurants and payments here are sample data.
 
 - **Address:** `https://safebite-beige.vercel.app/mcp`
-- **Sign-in:** your own token, sent as the header `Authorization: Bearer <token>`
+- **Sign-in:** either log in with OAuth, which Claude and ChatGPT connectors do for you, or send your own token as the header
+  `Authorization: Bearer <token>`
+
+**The quickest way** is an assistant that supports OAuth. Add the address as a connector and choose OAuth or no settings. The assistant opens
+a SafeBite page where you log in with your email and password, then asks you to allow it. You need an account with a password for this,
+so sign up on the website first. A **Try it now** user has no password. Skip to [3. Try it](#3-try-it) once it connects.
 
 ## 1. Get a token
 
@@ -58,7 +63,8 @@ Check that `safebite` is on in Cursor's MCP settings, then ask in the agent chat
 
 ### Claude on the web, desktop and phone
 
-Add a custom connector with the address above, choose no sign-in, and under **Request headers** (or **Add extra header**) add
+Add a custom connector with the address above and leave the sign-in settings empty. Claude finds SafeBite's sign-in and opens
+it, as described at the top. To use a token instead, under **Request headers** (or **Add extra header**) add
 `Authorization` with the value `Bearer YOUR_TOKEN`, including the word `Bearer`. Anthropic says this is
 [available on every plan](https://claude.com/docs/connectors/custom/add-unlisted).
 
@@ -90,6 +96,7 @@ assistant really asked you before confirming, so let your assistant ask before i
 
 | You see | Do this |
 |---|---|
+| The sign-in page says the assistant cannot connect | The assistant registered a different return address. Remove the connector and add it again |
 | 401 or "needs authentication" | The token is missing, wrong or expired. Get a new one, and keep the word `Bearer` and one space before it |
 | It worked before and stopped | Creating a new token on the website replaces the old one |
 | The tools do not appear | Restart the assistant, and check that the address ends in `/mcp` |

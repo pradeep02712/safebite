@@ -127,6 +127,17 @@ limits between messages and never shows `place_order` to the model. An outside a
 **Each MCP connection is told who its user is.** The server's instructions include the user's city, diet, allergens and budget, and say
 not to ask for them. A plain assistant in our MCP eval asked "Which city?" before this. The tools enforce the rules either way.
 
+**Assistants can sign users in with OAuth.** `src/oauth/routes.ts` implements what the MCP specification asks of a server: protected
+resource metadata, authorization server metadata, dynamic client registration, and the authorization code flow with PKCE (S256 only),
+for public clients only. A 401 from `/mcp` names the metadata. Codes are stored as hashes, last 5 minutes and work once. A code is sent
+only to an address the client registered, and that address must be https or this computer. The token it gives is the same kind of assistant
+token as `POST /api/mcp-token` gives, so it orders under the user's food rules and cannot change the profile.
+
+**Weather only changes suggestions.** Genie's facts include the current weather in the user's city, from Open-Meteo, which needs no
+key. Only the city's centre is sent, never the user's address. Each city is asked at most every 30 minutes, and Genie stops waiting after
+1.5 seconds, so a slow or failed answer never delays the chat. `WEATHER=off` turns it off. The MCP server leaves the weather out, so
+outside assistants get the same answers whatever the weather.
+
 **Null means left out.** Some models write `null` for an optional argument, and some services check tool calls against the published schema
 and refuse them. The schemas therefore allow `null` for optional arguments, and `src/mcp/nullable.ts` removes it before validation, so tool code never sees it.
 

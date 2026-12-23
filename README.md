@@ -7,7 +7,8 @@ from the web app, with diet, allergen and spending rules enforced in code.
 - **Order with friends:** share a link, and everyone adds food under their own rules. No dish with anyone's allergens gets in.
 - **Safe by construction:** diet, allergens, spending limits and consent are enforced in code. See
   [ARCHITECTURE.md](ARCHITECTURE.md).
-- **Open to any assistant:** 8 typed MCP tools with a token for each user.
+- **Open to any assistant:** 8 typed MCP tools. Assistants sign the user in with OAuth, or use a token for each user.
+- **Suggestions that fit the moment:** Genie suggests by the time of day and the weather in your city, such as something hot when it rains.
 
 **Live:** https://safebite-beige.vercel.app (MCP endpoint: `https://safebite-beige.vercel.app/mcp`)
 
@@ -48,7 +49,10 @@ Turn on billing for the key to raise the limit.
 
 **A backup from another company.** Set `FALLBACK_API_KEY` to a [Groq](https://console.groq.com/keys) key and Genie uses gpt-oss-120b whenever both
 Gemini models refuse. `FALLBACK_BASE_URL` and `FALLBACK_MODEL` select another service that speaks OpenAI's format, such as OpenRouter. Messages are then also
-sent to that company. This path is tested with a simulated service, not yet with a real key.
+sent to that company. The evals of 23 December ran on this path with a real Groq key.
+
+`PUBLIC_URL` sets the address that OAuth sign-in reports, such as `https://safebite-beige.vercel.app`. Without it, the address is read from
+each request. Genie reads the weather from Open-Meteo, which needs no key. `WEATHER=off` turns that off.
 
 Each build creates the tables and loads the dataset. The API runs in Singapore (`sin1` in `vercel.json`), next to the database.
 
@@ -56,7 +60,12 @@ Each build creates the tables and loads the dataset. The API runs in Singapore (
 
 **[Step-by-step setup for Claude Code, Cursor and others](docs/CONNECT.md)**, with things to try.
 
-The endpoint is `/mcp` (Streamable HTTP). Each user has their own bearer token.
+The endpoint is `/mcp` (Streamable HTTP). Each user has their own bearer token, which an assistant gets in one of two ways:
+
+- **OAuth sign-in,** for Claude and ChatGPT connectors and others that support it. A request without a token gets a 401 that points to
+  `/.well-known/oauth-protected-resource`. The assistant registers itself, the user logs in and allows it, and the assistant gets a token
+  (authorization code with PKCE, as the MCP specification asks).
+- **A token you paste,** described next.
 
 **Get a test token.** This creates a fresh user with the given profile. The user and token last 2 days.
 
@@ -104,8 +113,9 @@ npm run evals                  # every case once
 npm run evals -- --repeat 3    # three times, because model output varies
 ```
 
-This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents, 15 new sentences (`n1` to `n15`) and 27 harder cases of our own
-(several messages, dish swaps, milder dishes, Hinglish, trick messages) through the public API, and answers "yes" to every preview. The judge
+This needs the server running with a `GEMINI_API_KEY`. It runs the 40 sample intents, 15 new sentences (`n1` to `n15`) and 36 harder cases of our own
+(several messages, dish swaps, milder dishes, Hinglish, trick messages, and traps like the hidden tests': allergens a dish name does not
+reveal, a budget broken only by quantity, closed restaurants and restaurants with planted instructions) through the public API, and answers "yes" to every preview. The judge
 checks dishes against the original data files, independently of the app's own safety code. It reports success, safety
 violations, tool calls, latency and cost. It also counts how often each safeguard was really reached, because a pass says
 nothing about a check that never ran.

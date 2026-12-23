@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { openMeteo } from "./genie/weather.ts";
 import { buildApp } from "./build-app.ts";
 import { createPool } from "./db/pool.ts";
 import { modelFromEnv } from "./genie/model.ts";
@@ -14,6 +15,8 @@ const app = buildApp(pool, {
   ...(model && { model }),
   webRoot: "dist/web",
   dailyTurns: Number(process.env.GENIE_DAILY_TURNS || 2000),
+  ...(process.env.WEATHER !== "off" && { weather: openMeteo() }),
+  ...(process.env.PUBLIC_URL && { publicUrl: process.env.PUBLIC_URL }),
   secureCookies: process.env.NODE_ENV === "production",
   trustProxy: process.env.TRUST_PROXY === "true",
 });

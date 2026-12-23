@@ -1,4 +1,5 @@
 import { attachDatabasePool, waitUntil } from "@vercel/functions";
+import { openMeteo } from "../src/genie/weather.ts";
 import { buildApp } from "../src/build-app.ts";
 import { createPool } from "../src/db/pool.ts";
 import { modelFromEnv } from "../src/genie/model.ts";
@@ -16,6 +17,8 @@ if (!model) console.warn("GEMINI_API_KEY is not set, so Genie chat is off.");
 const app = buildApp(pool, {
   ...(model && { model }),
   dailyTurns: Number(process.env.GENIE_DAILY_TURNS || 2000),
+  ...(process.env.WEATHER !== "off" && { weather: openMeteo() }),
+  ...(process.env.PUBLIC_URL && { publicUrl: process.env.PUBLIC_URL }),
   secureCookies: true,
   trustProxy: true,
   keepAlive: waitUntil,

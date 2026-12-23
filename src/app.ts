@@ -1,6 +1,6 @@
 import { serveStatic } from "@hono/node-server/serve-static";
 import { createMcpHandler, type AuthInfo, type McpServerFactory } from "@modelcontextprotocol/server";
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { compress } from "hono/compress";
@@ -19,6 +19,8 @@ export interface AppDeps {
   api?: Hono<any>;
   /** Folder with the built web app. Without it only the API is served. */
   webRoot?: string;
+  /** OAuth sign-in for assistants, served at the site's root, and where its metadata is, for the 401 from /mcp. */
+  oauth?: { routes: Hono; metadataUrl: (c: Context) => string };
   /** Throws when a dependency such as the database is unavailable. */
   checkHealth: () => Promise<void>;
 }
@@ -68,6 +70,9 @@ export function createApp(deps: AppDeps): Hono {
     return c.json({ error: "INTERNAL", message: "Something went wrong. Please try again." }, 500);
   });
 
+  // Before /api, and outside it: these paths are fixed by the OAuth specifications, and assistants call them from anywhere.
+  if (deps.oauth) app.route("/", deps.oauth.routes);
+
   if (deps.api) {
     // Cookies authenticate /api, so requests started by other websites are refused.
     app.use("/api/*", sameSiteOnly, bodyLimit({ maxSize: 64 * 1024 }));
@@ -82,8 +87,10 @@ export function createApp(deps: AppDeps): Hono {
     const token = bearerToken(c);
     const authInfo = token ? await deps.verifyToken(token) : null;
     if (!authInfo) {
-      return c.json({ error: "unauthorized", message: "Send a valid token as 'Authorization: Bearer <token>'." }, 401, {
-        "WWW-Authenticate": "Bearer",
+      // The resource metadata tells an OAuth-capable assistant where the user can sign in (RFC 9728).
+      const challenge = deps.oauth ? `Bearer resource_metadata="${deps.oauth.metadataUrl(c)}"` : "Bearer";
+      return c.json({ error: "unauthorized", message: "Send a valid token as 'Authorization: Bearer <token>', or sign in with OAuth." }, 401, {
+        "WWW-Authenticate": challenge,
       });
     }
     if (deps.allowMcpCall && !(await deps.allowMcpCall(authInfo.clientId))) {

@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { weatherFact, type WeatherSource } from "./weather.ts";
 import { readCart } from "../commerce/cart.ts";
 import { listOrders, usualOrders, type UsualOrder } from "../commerce/orders.ts";
 import { loadShopper } from "../commerce/shopper.ts";
@@ -53,9 +54,15 @@ Style
 - Use one to three short sentences of plain text, no markdown and no ids. Prices in ₹.`;
 
 /** The user's own facts, read fresh for each turn. Restaurant descriptions never reach the model. */
-export async function instructions(pool: pg.Pool, userId: string, avoiding: string[], limits: Limits = {}): Promise<string> {
+export async function instructions(pool: pg.Pool, userId: string, avoiding: string[], limits: Limits = {}, weatherSource?: WeatherSource): Promise<string> {
   const shopper = await loadShopper(pool, userId);
-  const [cart, [latest], usual] = await Promise.all([readCart(pool, shopper), listOrders(pool, userId, 1), usualOrders(pool, userId)]);
+  const [cart, [latest], usual, weather] = await Promise.all([
+    readCart(pool, shopper),
+    listOrders(pool, userId, 1),
+    usualOrders(pool, userId),
+    weatherSource ? weatherSource(shopper.city).catch(() => null) : null,
+  ]);
+  const weatherLine = weatherFact(shopper.city, weather);
   const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", hour: "numeric", minute: "2-digit" }).format(new Date());
   return `${RULES}
 
@@ -63,7 +70,7 @@ Facts
 - ${shopper.friends === 0 ? "User" : `Group order of ${shopper.friends + 1} people, the user and ${shopper.friends} who joined. Everyone together`}: ${shopper.diet} diet; avoids ${[...new Set([...shopper.allergens, ...avoiding])].join(", ") || "no allergens"}; city ${shopper.city}; usual budget ${shopper.budget === null ? "not set" : `₹${shopper.budget}`}.
 - Limits the user gave: ${[limits.max_total !== undefined && `total up to ₹${limits.max_total}`, limits.max_eta_minutes !== undefined && `delivery within ${limits.max_eta_minutes} minutes`].filter(Boolean).join(", ") || "none"}.
 - Local time: ${time}. When suggesting something, prefer what suits this time of day.
-- Cart: ${cart.items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ""}`).join(", ") || "empty"}${cart.restaurant ? ` from ${cart.restaurant.name}` : ""}.
+${weatherLine ? `- ${weatherLine}\n` : ""}- Cart: ${cart.items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ""}`).join(", ") || "empty"}${cart.restaurant ? ` from ${cart.restaurant.name}` : ""}.
 - Latest order: ${latest ? `${latest.order_id} from ${latest.restaurant.name}, ${latest.status}` : "none"}.
 - Usual order: ${usual.length > 0 ? usual.map(describeUsual).join("; then ") : "none yet"}.`;
 }

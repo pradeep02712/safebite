@@ -8,7 +8,9 @@
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/mcp", "destination": "/api" },
-    { "source": "/healthz", "destination": "/api" }
+    { "source": "/healthz", "destination": "/api" },
+    { "source": "/.well-known/(.*)", "destination": "/api" },
+    { "source": "/oauth/(.*)", "destination": "/api" }
   ],
   "headers": [
     {
