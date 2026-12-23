@@ -44,7 +44,7 @@ interface Props {
   /** Allergens named in this chat, on top of the profile. */
   mentioned: string[];
   /** Something to say on the user's behalf, from a button elsewhere on the page. */
-  ask: { text: string } | undefined;
+  ask: { text: string; review?: boolean } | undefined;
   onChange: () => Promise<void>;
 }
 
@@ -64,7 +64,7 @@ export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
     if (messages.length > 0) void end.current?.scrollIntoView({ block: "end" });
   }, [messages, busy]);
 
-  const send = async (message: string, { confirmation_id, retry = false }: { confirmation_id?: string; retry?: boolean } = {}) => {
+  const send = async (message: string, { confirmation_id, review = false, retry = false }: { confirmation_id?: string; review?: boolean; retry?: boolean } = {}) => {
     if (busy || message.trim() === "") return;
     voice.stop();
     speech.stop();
@@ -77,10 +77,11 @@ export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
     const update = (change: (m: Message) => Message) => setMessages((all) => [...all.slice(0, -1), change(all.at(-1)!)]);
     const updateReply = (change: (r: Reply) => Reply) => update((m) => ({ ...m, reply: change(m.reply) }));
     try {
-      await chat({ message, ...(confirmation_id && { confirmation_id }) }, (event) => {
+      await chat({ message, ...(confirmation_id && { confirmation_id }), ...(review && { review }) }, (event) => {
         if (event.type === "text") spoken += event.delta;
         if (event.type === "error") spoken = event.message;
         if (event.type === "text") updateReply((r) => ({ ...r, text: r.text + event.delta }));
+        else if (event.type === "basic") updateReply((r) => ({ ...r, basic: true }));
         else if (event.type === "tool_start") update((m) => ({ ...m, running: event.name }));
         else if (event.type === "tool_end") update(({ running: _, ...m }) => ({ ...m, reply: { ...m.reply, tools: [...m.reply.tools, event.tool] } }));
         else if (event.type === "preview") {
@@ -103,10 +104,10 @@ export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
   };
 
   useEffect(() => {
-    if (ask) void send(ask.text);
+    if (ask) void send(ask.text, { review: ask.review ?? false });
     // Only when a button is pressed, not when `send` is made again.
   }, [ask]);
-  const review = () => void send("Order my cart");
+  const review = () => void send("Order my cart", { review: true });
 
   const startOver = async () => {
     speech.stop();
@@ -129,8 +130,8 @@ export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
   return (
     <section className="chat" aria-label="Chat with Genie">
       <div className="messages" role="log" aria-label="Conversation" aria-busy={busy} tabIndex={0}>
-        {!saved.online && <p className="notice">Genie has no AI model connected yet, so chat is off. Ordering through MCP still works.</p>}
-        {saved.failing && messages.length === 0 && <p className="notice">Genie is having trouble answering right now. You can still add dishes below and order from your cart later.</p>}
+        {!saved.online && <p className="notice">Genie has no AI model connected yet. Type a dish and you get a basic search instead.</p>}
+        {saved.failing && messages.length === 0 && <p className="notice">Genie's AI is not available right now. Type a dish for a basic search, or add one below. You can still order.</p>}
         {messages.length === 0 && (
           <Start user={user} examples={EXAMPLES[user.diet]} cart={cart} onChange={onChange} onReview={review} onSay={(t) => void send(t)} />
         )}
@@ -141,6 +142,7 @@ export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
               <p className="said">{m.user}</p>
               <div className="reply">
                 {last && busy ? <Working tools={m.reply.tools} running={m.running} /> : <Trace tools={m.reply.tools} stats={m.stats} />}
+                {m.reply.basic && <p className="basic small">Genie's AI is not available right now, so this is a basic search, not a conversation. Your food rules still apply.</p>}
                 <Answer reply={m.reply} />
                 {m.error && <Problem message={m.error} {...(last && !busy && { retry: () => void send(m.user, { retry: true }) })} />}
                 {last && !busy && <Found reply={m.reply} cart={cart} onChange={onChange} onReview={review} />}

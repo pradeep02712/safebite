@@ -45,6 +45,7 @@ legend { font-weight: 650; margin-bottom: 8px; padding: 0; }
 .small { font-size: 0.94rem; font-weight: 500; line-height: 1.4; color: var(--soft); }
 .error, .refused { color: var(--mirch); }
 .notice { padding: 14px 24px; }
+.basic { padding: 8px 12px; border: 1px solid var(--edge); border-radius: 10px; justify-self: start; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .problem { display: grid; gap: 12px; justify-items: start; padding: 16px 18px; border-radius: 14px; background: #fbeeec; }
 .nothing { background: var(--mist); }

@@ -46,7 +46,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   const [chatProblem, setChatProblem] = useState("");
   // On small screens the order panel is a sheet over the chat. On large ones it is always visible.
   const [open, setOpen] = useState(false);
-  const [ask, setAsk] = useState<{ text: string }>();
+  const [ask, setAsk] = useState<{ text: string; review?: boolean }>();
   const opener = useRef<HTMLButtonElement>(null);
 
   const refresh = useCallback(async () => {
@@ -126,7 +126,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
           : <div className="page"><Skeleton lines={4} label="Loading your chat" /></div>}
       </main>
       {open && <div className="backdrop" onClick={close} />}
-      <SidePanel open={open} onClose={close} problem={problem} user={user} onUser={onUser} cart={cart} order={order} group={group} onChange={refresh} onReview={() => { setOpen(false); setAsk({ text: "Order my cart" }); }} onLogOut={logOut} />
+      <SidePanel open={open} onClose={close} problem={problem} user={user} onUser={onUser} cart={cart} order={order} group={group} onChange={refresh} onReview={() => { setOpen(false); setAsk({ text: "Order my cart", review: true }); }} onLogOut={logOut} />
     </div>
   );
 }

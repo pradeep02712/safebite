@@ -10,6 +10,8 @@ export type { Cart, FoundDish, Group, GroupDish, GroupView, Order, Preview, Repl
 
 export type StreamEvent =
   | GenieEvent
+  /** No model is available, so what follows is written by code. */
+  | { type: "basic"; error: string }
   | { type: "done"; usage: Usage; ms: number }
   | { type: "error"; error: string; message: string };
 
@@ -53,7 +55,7 @@ export async function api<T>(method: string, path: string, body?: unknown, token
 }
 
 /** Sends a chat message and reports each event as it arrives. */
-export async function chat(body: { message: string; confirmation_id?: string }, onEvent: (event: StreamEvent) => void): Promise<void> {
+export async function chat(body: { message: string; confirmation_id?: string; review?: boolean }, onEvent: (event: StreamEvent) => void): Promise<void> {
   const res = await send("POST", "/chat", body);
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
