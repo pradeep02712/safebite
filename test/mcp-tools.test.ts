@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { issueToken } from "../src/accounts/tokens.ts";
 import { buildApp } from "../src/build-app.ts";
+import { totalAnswer } from "../src/mcp/ask-user.ts";
 import { connect, listen } from "./mcp-client.ts";
 import { createTestPool, insertUser } from "./test-db.ts";
 
@@ -13,6 +14,74 @@ afterAll(async () => {
 
 const as = async (profile?: Parameters<typeof insertUser>[1]) =>
   connect(server.origin, (await issueToken(pool, await insertUser(pool, profile), "mcp")).token);
+
+describe("a total that needs the user's own agreement", () => {
+  type Answer = NonNullable<NonNullable<Parameters<typeof connect>[2]>["answer"]>;
+  /** An assistant whose app can ask its user, with seven dosas (₹2401) previewed. */
+  async function large(answer: Answer, old = false) {
+    const user = await insertUser(pool);
+    const asked: string[] = [];
+    const { call } = await connect(server.origin, (await issueToken(pool, user, "mcp")).token, {
+      old,
+      answer: (question) => {
+        asked.push((question.params as { message: string }).message);
+        return answer(question);
+      },
+    });
+    await call("add_to_cart", { dish_id: "D0001", quantity: 7 });
+    const { data: preview } = await call("preview_order");
+    expect(preview.confirm_total_because).not.toEqual([]);
+    const orders = async () => (await pool.query("select total from orders where user_id = $1", [user])).rows.map((o) => o.total);
+    return { call, asked, preview, orders };
+  }
+  const agree: Answer = () => ({ action: "accept", content: { agree: true } });
+
+  it("is put to the user by their app, and the order is placed once they agree", async () => {
+    const { call, asked, preview, orders } = await large(agree);
+    expect(preview.next_step).toContain("their own app");
+    const { data: order } = await call("place_order", { confirmation_id: preview.confirmation_id });
+    expect(order).toMatchObject({ status: "PLACED", total: 2401 });
+    expect(asked).toEqual([expect.stringMatching(/7 × Mysore Masala Dosa.*exactly ₹2401/)]);
+    // Repeating the call returns the same order without asking again.
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).data.order_id).toBe(order.order_id);
+    expect(asked).toHaveLength(1);
+    expect(await orders()).toEqual([2401]);
+  });
+
+  it.each<[string, Answer]>([
+    ["says no", () => ({ action: "decline" })],
+    ["closes the question", () => ({ action: "cancel" })],
+    ["sends the form without agreeing", () => ({ action: "accept", content: { agree: false } })],
+  ])("orders nothing when the user %s, even if the assistant claims they agreed", async (_name, answer) => {
+    const { call, asked, preview, orders } = await large(answer);
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id, confirm_total: 2401 })).error).toBe("USER_DECLINED");
+    expect(asked).toHaveLength(1);
+    expect(await orders()).toEqual([]);
+  });
+
+  it("does not ask about an ordinary order", async () => {
+    const asked: unknown[] = [];
+    const { call } = await connect(server.origin, (await issueToken(pool, await insertUser(pool), "mcp")).token, { answer: (q) => (asked.push(q), { action: "decline" }) });
+    await call("add_to_cart", { dish_id: "D0001" });
+    const { data: preview } = await call("preview_order");
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).data.status).toBe("PLACED");
+    expect(asked).toEqual([]);
+  });
+
+  it("still needs the exact total from an app that speaks the older protocol", async () => {
+    const { call, asked, preview, orders } = await large(agree, true);
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id })).error).toBe("TOTAL_NOT_CONFIRMED");
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id, confirm_total: 2400 })).error).toBe("TOTAL_NOT_CONFIRMED");
+    expect((await call("place_order", { confirmation_id: preview.confirmation_id, confirm_total: 2401 })).data.status).toBe("PLACED");
+    expect(asked).toEqual([]);
+    expect(await orders()).toEqual([2401]);
+  });
+
+  it("does not take an answer about another total", () => {
+    const yes = { agree_to_2401: { action: "accept", content: { agree: true } } };
+    expect([totalAnswer(yes, 2401), totalAnswer(yes, 2744), totalAnswer(undefined, 2401)]).toEqual(["agreed", undefined, undefined]);
+  });
+});
 
 describe("tool contract", () => {
   it("offers exactly the 8 required tools, each with typed input and output", async () => {

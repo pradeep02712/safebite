@@ -5,13 +5,16 @@ import { z } from "zod";
 import { fail, readBody } from "../http.ts";
 import { AttemptLimiter } from "../attempt-limiter.ts";
 import { clientIp } from "../client-ip.ts";
+import { isCommonPassword } from "./common-passwords.ts";
 import { newProfileSchema, profileUpdateSchema } from "./profile.ts";
 import { requireSession, SESSION_COOKIE, startSession, type UserEnv } from "./session.ts";
 import { replaceMcpToken, revokeToken } from "./tokens.ts";
 import { authenticate, createUser, EmailTakenError, getUser, updateProfile } from "./users.ts";
 
 const email = z.string().trim().toLowerCase().max(254).pipe(z.email());
-const signupSchema = z.strictObject({ email, password: z.string().min(8).max(128), profile: newProfileSchema });
+const signupSchema = z
+  .strictObject({ email, password: z.string().min(8).max(128), profile: newProfileSchema })
+  .refine((form) => !isCommonPassword(form.password, form.email), { path: ["password"], message: "This one is easy to guess. Choose another, such as three unrelated words." });
 const loginSchema = z.strictObject({ email, password: z.string().min(1).max(128) });
 
 export interface AccountOptions {

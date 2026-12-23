@@ -22,6 +22,17 @@ export interface Preview {
   notices?: string[];
 }
 
+/** The order is fine, but its total needs the user's own agreement first. */
+export class TotalNotConfirmed extends CommerceError {
+  constructor(
+    readonly cart: Cart,
+    readonly address: string,
+    readonly reasons: string[],
+  ) {
+    super("TOTAL_NOT_CONFIRMED", `${reasons.join(" ")} Ask the user to agree to exactly ₹${cart.total}, then send confirm_total: ${cart.total} with the same confirmation id.`);
+  }
+}
+
 export interface Order {
   order_id: string;
   status: OrderStatus;
@@ -135,12 +146,7 @@ export function placeOrder(
     }
     assertOrderable(cart);
     const reasons = reasonsToConfirmTotal(shopper, cart, limits);
-    if (reasons.length > 0 && request.confirm_total !== cart.total) {
-      throw new CommerceError(
-        "TOTAL_NOT_CONFIRMED",
-        `${reasons.join(" ")} Ask the user to agree to exactly ₹${cart.total}, then send confirm_total: ${cart.total} with the same confirmation id.`,
-      );
-    }
+    if (reasons.length > 0 && request.confirm_total !== cart.total) throw new TotalNotConfirmed(cart, deliveryAddress(shopper), reasons);
 
     const orderId = `ORD-${randomBytes(6).toString("hex").toUpperCase()}`;
     await db.query(

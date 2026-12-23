@@ -341,6 +341,25 @@ describe("backup model", () => {
   });
 });
 
+it("answers with the other company's model alone when there is no Gemini key", async () => {
+  const hosts: string[] = [];
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    hosts.push(new URL(String(input)).host);
+    const delta = hosts.length === 1
+      ? { tool_calls: [{ index: 0, id: "c1", type: "function", function: { name: "add_to_cart", arguments: '{"dish_id":"D0001"}' } }, { index: 1, id: "c2", type: "function", function: { name: "preview_order", arguments: "{}" } }] }
+      : { content: "?" };
+    const chunk = (d: object, finish: string | null) => `data: ${JSON.stringify({ id: "1", created: 1, model: "openai/gpt-oss-120b", choices: [{ index: 0, delta: d, finish_reason: finish }] })}\n\n`;
+    return new Response(chunk({ role: "assistant", ...delta }, null) + chunk({}, "tool_calls") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  });
+  try {
+    const p = await person();
+    expect((await p.say("a dosa", modelFromEnv({ FALLBACK_API_KEY: "f" }))).preview!.cart.total).toBe(343);
+    expect(new Set(hosts)).toEqual(new Set(["api.groq.com"]));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("uses the other company's model when both Gemini models are out of quota", async () => {
   const asked: { url: string; body: any; key: string | null }[] = [];
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

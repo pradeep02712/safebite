@@ -12,6 +12,7 @@ export type CommerceErrorCode =
   | "CONFIRMATION_EXPIRED"
   | "CART_CHANGED"
   | "TOTAL_NOT_CONFIRMED"
+  | "USER_DECLINED"
   | "CANNOT_CANCEL"
   | "NOT_IN_GROUP"
   | "GROUP_CLOSED"

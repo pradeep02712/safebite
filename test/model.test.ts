@@ -1,7 +1,16 @@
 import { generateText } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { describe, expect, it } from "vitest";
-import { withoutPastReasoning } from "../src/genie/model.ts";
+import { modelFromEnv, withoutPastReasoning } from "../src/genie/model.ts";
+
+it("runs on whichever keys are set, and is off without any", () => {
+  const id = (env: NodeJS.ProcessEnv) => (modelFromEnv(env) as { modelId: string } | undefined)?.modelId;
+  expect(id({})).toBeUndefined();
+  expect(id({ GEMINI_API_KEY: "" })).toBeUndefined();
+  expect(id({ FALLBACK_API_KEY: "f" })).toBe("openai/gpt-oss-120b");
+  expect(id({ FALLBACK_API_KEY: "f", FALLBACK_MODEL: "other/model" })).toBe("other/model");
+  expect(id({ GEMINI_API_KEY: "g", FALLBACK_API_KEY: "f" })).toBe("gemini-3.5-flash-lite");
+});
 
 describe("the backup model from another company", () => {
   it("is not sent the model's earlier reasoning, which Groq refuses", async () => {

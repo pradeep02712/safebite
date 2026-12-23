@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { isCommonPassword } from "../src/accounts/common-passwords.ts";
 import { accountRoutes } from "../src/accounts/routes.ts";
 import { resolveToken } from "../src/accounts/tokens.ts";
 import { AttemptLimiter } from "../src/attempt-limiter.ts";
@@ -117,6 +118,15 @@ describe.concurrent("limits by address", () => {
     expect(await post("/auth/login", "9.9.9.8", { email, password: PASSWORD })).toBe(200);
     expect(await post("/auth/login", "9.9.9.8", { email: newEmail(), password: "guess" })).toBe(401);
     expect(await post("/auth/login", "9.9.9.8", { email: newEmail(), password: "guess" })).toBe(429);
+  });
+
+  it("refuses passwords that attackers try first, but not longer ones that contain such a word", async () => {
+    const email = "ravi.kumar@example.com";
+    for (const easy of ["password", "Password123!", "12345678", "qwerty123", "iloveyou", "aaaaaaaa", "12341234", "1q2w3e4r", "safebite1", "welcome@2026", "ravi.kumar1", email]) expect(isCommonPassword(easy, email), easy).toBe(true);
+    for (const fine of [PASSWORD, "my password is long", "mango-tiffin-rail", "Tr4in.to.Agra", "welcome to pune", "k9#vLq2x", "local-test-only-1"]) expect(isCommonPassword(fine, email), fine).toBe(false);
+    const res = await send("POST", "/auth/signup", { email: newEmail(), password: "password123", profile: PROFILE });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as any).message).toContain("easy to guess");
   });
 
   it("limits sign-ups, but does not count forms filled in wrongly", async () => {

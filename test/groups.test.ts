@@ -11,7 +11,8 @@ import { createTestPool, insertUser } from "./test-db.ts";
 
 const pool = await createTestPool("groups");
 afterAll(() => pool.end());
-const app = buildApp(pool);
+// Everyone here joins from one address. The limit has its own test.
+const app = buildApp(pool, { joinsPerAddress: 1000 });
 
 // One open Bengaluru restaurant with dishes made for these tests.
 beforeAll(async () => {
@@ -49,6 +50,17 @@ async function join(code: string, name: string, diet = "nonveg", allergens: stri
   const call = (method: string, path = "", body?: unknown) => request(method, `/groups/${code}${path}`, { Authorization: `Bearer ${reply.json.token}` }, body);
   return { call, add: (dish_id: string, quantity = 1) => call("POST", "/items", { dish_id, quantity }), token: reply.json.token as string };
 }
+
+it("limits how many people join from one address, but not forms filled in wrongly", async () => {
+  const { code } = await host();
+  // Another address, so that the other tests do not count towards it.
+  const strict = buildApp(pool, { joinsPerAddress: 2, trustProxy: true });
+  const from = async (ip: string, name: string) =>
+    (await strict.request(`http://localhost/api/groups/${code}/join`, { method: "POST", headers: { "Content-Type": "application/json", "X-Forwarded-For": ip }, body: JSON.stringify({ name, diet: "veg" }) })).status;
+  expect(await from("7.7.7.7", "123")).toBe(400);
+  expect([await from("7.7.7.7", "Asha"), await from("7.7.7.7", "Bela"), await from("7.7.7.7", "Chitra")]).toEqual([201, 201, 429]);
+  expect(await from("7.7.7.8", "Chitra")).toBe(201);
+});
 
 describe("food rules in a group", () => {
   it("offers a friend every dish they may add, even when the host eats no meat", async () => {

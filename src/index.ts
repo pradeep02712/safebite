@@ -2,14 +2,14 @@ import { serve } from "@hono/node-server";
 import { openMeteo } from "./genie/weather.ts";
 import { buildApp } from "./build-app.ts";
 import { createPool } from "./db/pool.ts";
-import { modelFromEnv } from "./genie/model.ts";
+import { modelFromEnv, NO_MODEL } from "./genie/model.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set. Copy .env.example to .env.");
 
 const pool = createPool(databaseUrl);
 const model = modelFromEnv(process.env);
-if (!model) console.warn("GEMINI_API_KEY is not set, so Genie chat is off.");
+if (!model) console.warn(NO_MODEL);
 
 const app = buildApp(pool, {
   ...(model && { model }),

@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import type pg from "pg";
 import { z } from "zod";
+import { AttemptLimiter } from "../attempt-limiter.ts";
+import { clientIp } from "../client-ip.ts";
 import { bearerToken, requireSession, type UserEnv } from "../accounts/session.ts";
 import { onCommerceError } from "../commerce/routes.ts";
-import { parseInput, readBody } from "../http.ts";
+import { fail, parseInput, readBody } from "../http.ts";
 import { ALLERGENS } from "../safety/allergens.ts";
 import { DIETS, MAX_QUANTITY } from "../safety/policy.ts";
 import { closeGroup, currentGroup, dishesFor, joinGroup, leaveGroup, openGroup, removeFriend, setFriendDish, viewGroup } from "./groups.ts";
@@ -17,9 +19,12 @@ const joinSchema = z.strictObject({
 const dishSchema = z.strictObject({ dish_id: z.string().max(20), quantity: z.number().int().min(0).max(MAX_QUANTITY) });
 const querySchema = z.object({ query: z.string().trim().max(100).default("") });
 
-export function groupRoutes(pool: pg.Pool): Hono<UserEnv> {
+export function groupRoutes(pool: pg.Pool, options: { trustProxy?: boolean; joinsPerAddress?: number } = {}): Hono<UserEnv> {
   const app = new Hono<UserEnv>();
   app.onError(onCommerceError);
+
+  // Generous, because friends who order together often share one address.
+  const joins = new AttemptLimiter(pool, "group-join", options.joinsPerAddress ?? 40, 10 * 60);
 
   // The host. Only from the website, so an assistant cannot invite people or drop someone's allergies.
   const host = requireSession(pool);
@@ -39,6 +44,7 @@ export function groupRoutes(pool: pg.Pool): Hono<UserEnv> {
   app.post("/groups/:code/join", async (c) => {
     const body = await readBody(c, joinSchema);
     if ("response" in body) return body.response;
+    if (!(await joins.take(clientIp(c, options.trustProxy ?? false)))) return fail(c, 429, "TOO_MANY_ATTEMPTS", "Too many people joined from your network. Try again in 10 minutes.");
     return c.json(await joinGroup(pool, c.req.param("code"), body.data), 201);
   });
   app.get("/groups/:code/dishes", async (c) => {

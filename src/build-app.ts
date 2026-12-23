@@ -27,6 +27,8 @@ export interface AppOptions {
   mcpPerMinute?: number;
   /** Commerce API requests allowed per user in a minute. */
   apiPerMinute?: number;
+  /** Friends who may join group orders from one address in 10 minutes. */
+  joinsPerAddress?: number;
   /** See GenieOptions. */
   keepAlive?: (work: Promise<unknown>) => void;
   /** Folder with the built web app. */
@@ -48,7 +50,7 @@ export function buildApp(pool: pg.Pool, options: AppOptions = {}): Hono {
     api: new Hono()
       .route("/", accountRoutes(pool, { secureCookies: options.secureCookies ?? false, trustProxy: options.trustProxy ?? false }))
       .route("/", commerceRoutes(pool, options))
-      .route("/", groupRoutes(pool))
+      .route("/", groupRoutes(pool, options))
       .route("/", genieRoutes({ pool, ...options }))
       .route("/", trialRoutes(pool, { trustProxy: options.trustProxy ?? false, secureCookies: options.secureCookies ?? false })),
     ...(options.webRoot && { webRoot: options.webRoot }),

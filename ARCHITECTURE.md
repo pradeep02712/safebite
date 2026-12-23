@@ -45,6 +45,12 @@ consent to an old order. The cost is that some genuine but wordy agreements need
 Ordering spends money, so it always asks. Above ₹2,000, above the user's usual budget, or above a price limit from a search for
 this order, it asks twice, the second time with the exact total. It asks a clarifying question only when a request names no dish, cuisine, taste or limit.
 
+**In an outside assistant, the user agrees to a large total in their own app.** We cannot stop such an assistant from calling `place_order`, and
+`confirm_total` only proves that it read the total. So when the app says it supports elicitation, the server answers with a question (an
+`input_required` result), the app shows it to the user, and only their answer places the order. A `confirm_total` from the assistant is then ignored. The
+answer names the amount and the confirmation id is tied to the cart, so nothing has to be remembered in between. Apps that speak the older protocol
+cannot be asked, because each of their requests is served on its own. They still need `confirm_total`.
+
 **The user's own words are read by code as well.** If someone writes "no peanuts, under 300", `src/safety/stated.ts`
 extracts both. The allergen is added to every later search and cart change, and the limit to every later preview, even if the
 model forgets them. The model can add restrictions but has no way to remove one. A limit ends when the user gives a new one,
@@ -133,7 +139,7 @@ for public clients only. A 401 from `/mcp` names the metadata. Codes are stored 
 only to an address the client registered, and that address must be https or this computer. The token it gives is the same kind of assistant
 token as `POST /api/mcp-token` gives, so it orders under the user's food rules and cannot change the profile. It lasts 8 hours, so a leaked
 one soon stops working. The assistant renews it with a refresh token that works once and lasts 90 days. When a used one is shown again, a copy
-must exist, so nothing from that sign-in can be renewed any more. Every answer names our server (`iss`, RFC 9207).
+must exist, so nothing from that sign-in can be renewed any more. A registration that nobody has signed in with for 90 days is deleted. Every answer names our server (`iss`, RFC 9207).
 
 **Weather only changes suggestions.** Genie's facts include the current weather in the user's city, from Open-Meteo, which needs no
 key. The dishes it suggests for that weather are looked up first, so Genie hears only of ones that open restaurants in the city sell and that

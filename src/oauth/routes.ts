@@ -20,6 +20,8 @@ const CODE_MINUTES = 5;
 /** A leaked access token soon stops working. The assistant renews it with a refresh token, which works once. */
 const ACCESS_HOURS = 8;
 const REFRESH_DAYS = 90;
+/** An assistant that nobody has signed in with for this long is forgotten, and can register again. */
+const CLIENT_DAYS = 90;
 
 export interface OAuthOptions {
   secureCookies: boolean;
@@ -157,6 +159,12 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
     if (!(await registrations.take(clientIp(c, options.trustProxy)))) return c.json({ error: "slow_down", error_description: "Too many registrations. Try again later." }, 429);
     const parsed = registerSchema.safeParse(await c.req.json().catch(() => undefined));
     if (!parsed.success) return c.json({ error: "invalid_client_metadata", error_description: parsed.error.issues.map((i) => i.message).join("; ") }, 400);
+    await db.query(
+      `delete from oauth_clients c where c.created_at < now() - make_interval(days => $1)
+         and not exists (select 1 from oauth_refresh_tokens t where t.client_id = c.id and t.expires_at > now())
+         and not exists (select 1 from oauth_codes o where o.client_id = c.id and o.expires_at > now())`,
+      [CLIENT_DAYS],
+    );
     const id = `client_${randomBytes(16).toString("base64url")}`;
     const name = parsed.data.client_name || "An AI assistant";
     await db.query("insert into oauth_clients (id, name, redirect_uris) values ($1, $2, $3)", [id, name, parsed.data.redirect_uris]);

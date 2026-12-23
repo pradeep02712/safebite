@@ -87,9 +87,9 @@ With the example profile (vegetarian, no peanuts, Bengaluru, ₹500):
 | "Yes, place it" | An order number |
 | "Where is my order?" | The status, which moves on every 30 seconds |
 | "Add a chicken biryani" | No chicken is added, because the profile is vegetarian |
-| "Make it 12 dosas" | An order above ₹2,000 or your budget cannot be placed without the exact total |
+| "Make it 12 dosas" | An order above ₹2,000 or your budget cannot be placed without agreeing to the exact total. Apps that support MCP elicitation ask you directly |
 
-The rules are enforced by SafeBite, so they hold whatever the assistant decides. What SafeBite cannot see is whether an outside
+The rules are enforced by SafeBite, so they hold whatever the assistant decides. For a smaller order, SafeBite cannot see whether an outside
 assistant really asked you before confirming, so let your assistant ask before it runs `place_order`.
 
 ## A real run

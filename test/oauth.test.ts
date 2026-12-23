@@ -155,6 +155,16 @@ describe("OAuth for MCP clients", () => {
     });
   });
 
+  it("forgets assistants that nobody has used for 90 days, and keeps the others", async () => {
+    const add = (id: string, days: number) => pool.query("insert into oauth_clients (id, name, redirect_uris, created_at) values ($1, 'Old', '{}', now() - make_interval(days => $2))", [id, days]);
+    await Promise.all([add("old-unused", 91), add("old-used", 91), add("recent", 89)]);
+    await pool.query("insert into oauth_refresh_tokens (hash, sign_in, client_id, user_id, expires_at) select 'h', gen_random_uuid(), 'old-used', id, now() + interval '1 day' from users where email = $1", [EMAIL]);
+    const res = await app.request("http://localhost/oauth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ redirect_uris: [REDIRECT] }) });
+    expect(res.status).toBe(201);
+    const { rows } = await pool.query("select id from oauth_clients where name = 'Old' order by id");
+    expect(rows.map((r) => r.id)).toEqual(["old-used", "recent"]);
+  });
+
   it("never sends a code to an address the client did not register", async () => {
     const { challenge } = pkce();
     const res = await app.request(`http://localhost/oauth/authorize?${new URLSearchParams(authorizeParams(challenge, { redirect_uri: "https://attacker.example/cb" }))}`);

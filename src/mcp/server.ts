@@ -1,4 +1,4 @@
-import { McpServer, type CallToolResult, type McpServerFactory } from "@modelcontextprotocol/server";
+import { CLIENT_CAPABILITIES_META_KEY, McpServer, type CallToolResult, type ClientCapabilities, type InputRequiredResult, type McpServerFactory, type ServerContext } from "@modelcontextprotocol/server";
 import type pg from "pg";
 import { z } from "zod";
 import { CITIES } from "../accounts/cities.ts";
@@ -6,9 +6,10 @@ import { changeCart, viewCart } from "../commerce/cart.ts";
 import { getMenu } from "../commerce/catalogue.ts";
 import { CommerceError } from "../commerce/errors.ts";
 import { searchAndRemember } from "../commerce/remembered-search.ts";
-import { cancelOrder, placeOrder, previewOrder, trackOrder } from "../commerce/orders.ts";
+import { cancelOrder, placeOrder, previewOrder, TotalNotConfirmed, trackOrder } from "../commerce/orders.ts";
 import { cartChangeSchema, placeOrderSchema, previewSchema, searchSchema } from "../commerce/schemas.ts";
 import { loadShopper } from "../commerce/shopper.ts";
+import { askForTotal, totalAnswer } from "./ask-user.ts";
 import { acceptingNull } from "./nullable.ts";
 import { cartOutput, menuOutput, orderOutput, previewOutput, searchOutput } from "./outputs.ts";
 
@@ -54,6 +55,18 @@ async function respond(shape: Record<string, unknown>, args: object, work: () =>
     console.error("tool failed:", err);
     return { isError: true, content: [{ type: "text", text: "INTERNAL: Something went wrong. Please try again." }] };
   }
+}
+
+/**
+ * True when the assistant's app can put a question to its user itself. Each request says so in the current protocol. Clients
+ * of the older one cannot be asked, because every request of theirs is served on its own, so they send confirm_total instead.
+ */
+function canAskUser(ctx: ServerContext): boolean {
+  // The library's type for this leaves out its keys.
+  const envelope = ctx.mcpReq.envelope as { [CLIENT_CAPABILITIES_META_KEY]?: ClientCapabilities } | undefined;
+  const asking = envelope?.[CLIENT_CAPABILITIES_META_KEY]?.elicitation;
+  // An empty object also means forms.
+  return asking !== undefined && (asking.form !== undefined || asking.url === undefined);
 }
 
 /** Builds a server bound to one authenticated user. No tool takes a user id, so none can act for another user. */
@@ -133,11 +146,13 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
         outputSchema: previewOutput,
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
-      (args) =>
+      (args, ctx) =>
         respond(previewInput.shape, args, async () => {
           const preview = await previewOrder(pool, userId, args);
           const next_step =
-            preview.confirm_total_because.length > 0
+            preview.confirm_total_because.length > 0 && canAskUser(ctx)
+              ? "Show this preview and ask the user to confirm. After a clear yes call place_order. The user is then asked to agree to the total by their own app, so do not ask about it yourself."
+              : preview.confirm_total_because.length > 0
               ? `Show this preview, explain why the total needs a second look, and ask the user to agree to exactly ₹${preview.cart.total}. Only then call place_order with confirm_total: ${preview.cart.total}.`
               : "Show this preview and ask the user to confirm. Call place_order only after a clear yes.";
           return { ...preview, next_step: preview.notices ? `Tell the user: ${preview.notices.join(" ")} ${next_step}` : next_step };
@@ -155,7 +170,26 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
         outputSchema: orderOutput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       },
-      (args) => respond(placeInput.shape, args, () => placeOrder(pool, userId, args, options.stageSeconds)),
+      async (args, ctx): Promise<CallToolResult | InputRequiredResult> => {
+        if (!canAskUser(ctx)) return respond(placeInput.shape, args, () => placeOrder(pool, userId, args, options.stageSeconds));
+        // The user answers in their own app, so the assistant's word for the total is not needed and not taken.
+        const { confirm_total: _, ...order } = args;
+        let question: TotalNotConfirmed | undefined;
+        const result = await respond(placeInput.shape, args, async () => {
+          try {
+            return await placeOrder(pool, userId, order, options.stageSeconds);
+          } catch (err) {
+            if (!(err instanceof TotalNotConfirmed)) throw err;
+            const { total } = err.cart;
+            const answer = totalAnswer(ctx.mcpReq.inputResponses, total);
+            if (answer === "agreed") return placeOrder(pool, userId, { ...order, confirm_total: total }, options.stageSeconds);
+            if (answer === "refused") throw new CommerceError("USER_DECLINED", `The user did not agree to pay ₹${total}. Nothing was ordered. Ask what they would like to change.`);
+            question = err;
+            return {};
+          }
+        });
+        return question ? askForTotal(question) : result;
+      },
     );
 
     const trackInput = z.looseObject({ order_id: z.string().max(40).optional().describe("Order id such as 'ORD-1A2B3C4D5E6F'. Leave out for the latest order.") });

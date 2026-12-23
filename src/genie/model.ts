@@ -57,16 +57,22 @@ export function isOutOfQuota(err: unknown): boolean {
   return APICallError.isInstance(cause) && cause.statusCode === 429;
 }
 
-/** Genie's model from the environment, or undefined when there is no API key. */
+/** Shown at startup when modelFromEnv finds no key. */
+export const NO_MODEL = "Neither GEMINI_API_KEY nor FALLBACK_API_KEY is set, so Genie chat is off.";
+
+/** Genie's models from the environment, each the backup of the one before, or undefined when there is no key at all. */
 export function modelFromEnv(env: NodeJS.ProcessEnv): LanguageModel | undefined {
-  if (!env.GEMINI_API_KEY) return undefined;
-  const google = createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY });
-  const second = google(env.GENIE_BACKUP_MODEL || "gemini-3.8-flash");
-  const third = otherCompany(env);
-  return withBackup(google(env.GENIE_MODEL || "gemini-3.5-flash-lite"), third ? withBackup(second, third) : second);
+  const models: Model[] = [];
+  if (env.GEMINI_API_KEY) {
+    const google = createGoogleGenerativeAI({ apiKey: env.GEMINI_API_KEY });
+    models.push(google(env.GENIE_MODEL || "gemini-3.5-flash-lite"), google(env.GENIE_BACKUP_MODEL || "gemini-3.8-flash"));
+  }
+  const other = otherCompany(env);
+  if (other) models.push(other);
+  return models.length > 0 ? models.reduceRight((backup, main) => withBackup(main, backup)) : undefined;
 }
 
-/** Both Gemini models can be refused together, for example when the key is out of quota. Any service that speaks OpenAI's format works here. */
+/** Both Gemini models can be refused together, for example when the key is out of quota. Without a Gemini key, Genie runs on this alone. Any service that speaks OpenAI's format works here. */
 function otherCompany(env: NodeJS.ProcessEnv): Model | undefined {
   if (!env.FALLBACK_API_KEY) return undefined;
   const service = createOpenAICompatible({ name: "fallback", apiKey: env.FALLBACK_API_KEY, baseURL: env.FALLBACK_BASE_URL || "https://api.groq.com/openai/v1", includeUsage: true });

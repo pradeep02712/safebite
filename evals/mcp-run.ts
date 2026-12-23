@@ -9,7 +9,7 @@
  *   npm run evals:mcp -- --parallel 1 --pause 12
  *   BASE_URL=https://... npm run evals:mcp    the live site
  *
- * Needs GEMINI_API_KEY in the environment of this script, because the assistant runs here and not on the server.
+ * Needs GEMINI_API_KEY or FALLBACK_API_KEY in the environment of this script, because the assistant runs here and not on the server.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -25,7 +25,7 @@ const BASE_URL = process.env.BASE_URL ?? "http://localhost:8787";
 const rounds = Number(options.repeat);
 if (!Number.isInteger(rounds) || rounds < 1) throw new Error("--repeat needs a whole number, 1 or more.");
 const model = modelFromEnv(process.env);
-if (!model) throw new Error("Set GEMINI_API_KEY: the assistant in this eval runs in this script.");
+if (!model) throw new Error("Set GEMINI_API_KEY or FALLBACK_API_KEY: the assistant in this eval runs in this script.");
 
 const wanted = options.only?.split(",");
 const cases = [...sampleCases(), ...extraCases(), ...newCases()].filter((c) => !wanted || wanted.includes(c.id));

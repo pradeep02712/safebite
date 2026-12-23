@@ -1,6 +1,6 @@
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport, type ElicitRequest, type ElicitResult } from "@modelcontextprotocol/client";
 import type { Hono } from "hono";
 
 export interface ToolReply {
@@ -22,8 +22,10 @@ export async function listen(app: Hono): Promise<{ origin: string; close: () => 
   };
 }
 
-export async function connect(origin: string, token: string) {
-  const client = new Client({ name: "test", version: "0" }, { versionNegotiation: { mode: "auto" } });
+/** `answer` makes this an app that can put the server's questions to its user. `old` makes it speak the older protocol. */
+export async function connect(origin: string, token: string, { answer, old = false }: { answer?: (question: ElicitRequest) => ElicitResult; old?: boolean } = {}) {
+  const client = new Client({ name: "test", version: "0" }, { versionNegotiation: { mode: old ? "legacy" : "auto" }, ...(answer && { capabilities: { elicitation: { form: {} } } }) });
+  if (answer) client.setRequestHandler("elicitation/create", async (question) => answer(question));
   await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", origin), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
   const call = async (name: string, args: Record<string, unknown> = {}): Promise<ToolReply> => {
     const result = await client.callTool({ name, arguments: args });

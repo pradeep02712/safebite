@@ -20,7 +20,7 @@ Requires Node 24 and Docker.
 
 ```sh
 npm install
-cp .env.example .env    # add GEMINI_API_KEY to turn on Genie
+cp .env.example .env    # add GEMINI_API_KEY or FALLBACK_API_KEY to turn on Genie
 npm run db:up
 npm run db:setup
 npm run build
@@ -36,7 +36,7 @@ Open http://localhost:8787 and choose **Try it now**, which needs no account. `G
 
 1. In Vercel, import this GitHub repository. The first build fails, because there is no database yet.
 2. Under **Storage**, create a Neon database in **Singapore** and connect it to the project. This sets `DATABASE_URL`.
-3. Under **Settings > Environment Variables**, add `GEMINI_API_KEY`.
+3. Under **Settings > Environment Variables**, add `GEMINI_API_KEY`, or `FALLBACK_API_KEY` (below), or both.
 4. Redeploy, then open `/healthz` on the new address. It should answer `{"status":"ok"}`.
 5. Point an uptime monitor at `/api/genie/health`. It answers 503 after one reply refused because the Gemini quota is
    used up (for an hour), or two other failures in a row (for 15 minutes), or until a reply succeeds. When nobody has chatted for two hours,
@@ -47,8 +47,8 @@ about 3 or 4 model requests. Check your own limit in [AI Studio](https://aistudi
 ordering still work without AI. Ordering through MCP is not affected.
 Turn on billing for the key to raise the limit.
 
-**A backup from another company.** Set `FALLBACK_API_KEY` to a [Groq](https://console.groq.com/keys) key and Genie uses gpt-oss-120b whenever both
-Gemini models refuse. `FALLBACK_BASE_URL` and `FALLBACK_MODEL` select another service that speaks OpenAI's format, such as OpenRouter. Messages are then also
+**A model from another company.** Set `FALLBACK_API_KEY` to a [Groq](https://console.groq.com/keys) key and Genie uses gpt-oss-120b whenever both
+Gemini models refuse, or for everything when there is no Gemini key. `FALLBACK_BASE_URL` and `FALLBACK_MODEL` select another service that speaks OpenAI's format, such as OpenRouter. Messages are then also
 sent to that company. The evals of 23 December ran on this path with a real Groq key.
 
 `PUBLIC_URL` sets the address that OAuth sign-in reports, such as `https://safebite-beige.vercel.app`. Without it, the address is read from
@@ -99,13 +99,14 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport 
 
 - Refusals come back as tool errors starting with a code, such as `NOT_ALLOWED`, so an assistant can explain them.
 - `place_order` needs an unexpired id from `preview_order`. Above ₹2,000, the user's budget, or a price limit from a search for
-  this order, it also needs `confirm_total` with the exact total.
+  this order, the user must also agree to the exact total. An app that supports MCP elicitation shows them that question itself, and the assistant
+  cannot answer it for them. Other apps send `confirm_total` with the exact total.
 - Allergens sent to `search_restaurants` or `add_to_cart`, also inside the search words ("rice, I'm allergic to peanuts"), apply
   until the order is placed, so an assistant that forgets one cannot add an unsafe dish. Tastes such as onion cannot be checked: they are refused with that reason, but not remembered.
 - Common variants of argument names, such as `itemId` or `qty`, are accepted, and so are numbers sent as text. Unknown arguments
   are ignored and reported.
-- **Limit:** the server cannot see whether an outside assistant really asked its user before confirming. It
-  guarantees that only a previewed, unchanged and safe cart can be ordered.
+- **Limit:** for an ordinary order, and in apps without elicitation, the server cannot see whether an outside assistant really asked its user before
+  confirming. It guarantees that only a previewed, unchanged and safe cart can be ordered.
 
 ## Evals
 
@@ -279,7 +280,8 @@ Requests and responses are JSON. Signing up or logging in sets an `HttpOnly` ses
 | `GET /api/profile`, `PATCH /api/profile` | Read or change diet, allergens, city, address, location, budget |
 | `POST /api/mcp-token` | Get the bearer token for `/mcp`. Replaces any earlier one |
 
-Logins are limited to 10 per account and 100 per address in 15 minutes, and sign-ups to 30 per address an hour.
+Logins are limited to 10 per account and 100 per address in 15 minutes, and sign-ups to 30 per address an hour. Passwords that attackers try
+first, such as `password123`, are refused. Joining group orders is limited to 40 people per address in 10 minutes.
 
 An assistant's token cannot change the profile, so an assistant cannot remove a user's allergens. The same goes for allergens named
 in a chat: `GET /api/avoiding` lists them, and `DELETE /api/avoiding/:allergen`, for the website session only, takes one back.
