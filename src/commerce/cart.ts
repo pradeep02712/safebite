@@ -224,10 +224,22 @@ export async function rememberLimits(db: Db, userId: string, limits: SearchLimit
   );
 }
 
-/** What the cart breaks of those limits. Only a reminder: "under 300" may be about one search, or have been given up since. */
-export async function brokenLimits(db: Db, userId: string, cart: Cart): Promise<string[]> {
+export async function searchLimits(db: Db, userId: string): Promise<SearchLimits> {
   const { rows } = await db.query<{ search_limits: SearchLimits }>("select search_limits from carts where user_id = $1", [userId]);
-  const { max_price = Infinity, max_eta_minutes = Infinity } = rows[0]?.search_limits ?? {};
+  return rows[0]?.search_limits ?? {};
+}
+
+/**
+ * The user's own dishes cost more in total than a search allowed. "Under 300" may have meant one dish or the whole order,
+ * so this is not refused: the exact total must be agreed, as above the usual budget.
+ */
+export const overSearchLimit = (limits: SearchLimits, cart: Cart): number | null => {
+  const own = cart.items.filter((i) => !i.for).reduce((sum, i) => sum + i.line_total, 0);
+  return limits.max_price !== undefined && own > limits.max_price ? limits.max_price : null;
+};
+
+/** What the cart breaks of those limits. Only a reminder: "under 300" may be about one search, or have been given up since. */
+export function brokenLimits({ max_price = Infinity, max_eta_minutes = Infinity }: SearchLimits, cart: Cart): string[] {
   return [
     ...cart.items.filter((i) => !i.for && i.unit_price > max_price).map((i) => `${i.name} costs ₹${i.unit_price}, but a search asked for ₹${max_price} or less.`),
     ...(cart.eta_minutes !== null && cart.eta_minutes > max_eta_minutes ? [`Delivery takes about ${cart.eta_minutes} minutes, but a search asked for ${max_eta_minutes} or less.`] : []),

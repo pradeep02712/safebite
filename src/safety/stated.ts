@@ -120,15 +120,26 @@ function namedAllergies(text: string): { labels: string[]; end: number } {
 }
 
 const AMOUNT =
-  /\b(?:under|below|within|less than|(?:no|not) more than|not (?:over|above)|at most|max|maximum|up ?to|keep it (?:to|at|around)|(?:raise|increase|change|make|set) (?:it|(?:the |my )?(?:budget|limit)) to|budget(?: is| of)?|(?:not|don't|dont|never) (?:cross|exceed|go (?:beyond|over|above))|only have|between\s*(?:₹|rs\.?|inr)?\s*\d{2,6}\s*(?:and|to|-))\s*(?:of\s*)?(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|minute|km|each|per|%))/;
-const AMOUNT_FIRST = /(?:₹|\brs\.?|\binr)?\s*\b(\d{2,6})\s*(?:rs\.?|rupees?|rupaye)?\s*(?:max(?:imum)?\b|tops\b|or (?:less|below|under)\b|and (?:below|under)\b)/;
+  /\b(?:under|below|within|less than|(?:no|not) more than|not (?:over|above)|at most|max|maximum|up ?to|keep it (?:to|at|around)|(?:raise|increase|change|make|set) (?:it|(?:the |my )?(?:budget|limit)) to|budget(?: is| of)?|(?:spending |price |my |a |the )?(?:limit|cap|ceiling)(?: is| of| at)?|(?:not|don't|dont|never) (?:cross|exceed|go (?:beyond|over|above))|(?:can't|cant|cannot|can not|won't|wont|don't|dont|do not) (?:spend|pay|afford|go) (?:over|above|beyond|more than|anything over)|only have|(?:only|just) (?:have|got)|between\s*(?:₹|rs\.?|inr)?\s*\d{2,6}\s*(?:and|to|-))\s*(?:of\s*)?(?:₹|rs\.?|inr)?\s*(\d{2,6})\b(?!\s*(?:min|minute|km|each|per|%))/;
+const AMOUNT_FIRST = /(?:₹|\brs\.?|\binr)?\s*\b(\d{2,6})\s*(?:rs\.?|rupees?|rupaye|bucks?)?\s*(?:max(?:imum)?\b|tops\b|or (?:less|below|under)\b|and (?:below|under)\b|(?:ka |ki )?(?:budget|limit|cap)\b)/;
 const AMOUNT_ACCEPTED = /(?:₹|\brs\.?)?\s*\b(\d{2,6})\s*(?:rs|rupees)?\s+is\s+(?:fine|ok|okay|good)\b/;
 const AMOUNT_HINDI = /(?:₹|\brs\.?|\binr)?\s*\b(\d{2,6})\s*(?:₹|rs\.?|rupees?|rupaye)?\s*(?:(?:ke |se )(?:andar|under|kam|neeche)|tak\b)/;
-const AMOUNT_IN_HAND = /\b(?:i|we) have (?:only |just )?(?:₹|rs\.?|inr)?\s*(\d{2,6})\s*(?:rs|rupees|rupaye)\b/;
+const AMOUNT_IN_HAND = /\b(?:i|we) (?:only |just )?(?:have|got) (?:only |just )?(?:(?:₹|rs\.?|inr)\s*(\d{2,6})|(\d{2,6})\s*(?:rs|rupees|rupaye|bucks?)\b|(\d{2,6})(?=\s+(?:to spend|left)\b))/;
 /** Nothing costs this little, so "within 20" without a currency means minutes, and "under 20" may mean anything. */
 const LEAST_AMOUNT = 60;
-const CURRENCY = /₹|\brs\b|\binr\b|rupee|rupaye/;
-const MINUTES = /\b(?:in|within|under|below|less than|(?:no|not) more than|max|maximum|up ?to)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:max|or less|tops|ke andar|se pehle|tak|mein|me)\b/;
+const CURRENCY = /₹|\brs\b|\binr\b|rupee|rupaye|\bbucks?\b/;
+
+/**
+ * The most the user will spend, as written, or undefined. Chat and search both read amounts with this, so that
+ * "₹300 ka budget" means the same in Genie as it does to an outside assistant's search.
+ */
+export function readAmount(text: string): { amount: number; phrase: string } | undefined {
+  const priced = AMOUNT.exec(text) ?? AMOUNT_FIRST.exec(text) ?? AMOUNT_ACCEPTED.exec(text) ?? AMOUNT_HINDI.exec(text) ?? AMOUNT_IN_HAND.exec(text);
+  if (!priced) return undefined;
+  const amount = Number(priced.slice(1).find(Boolean));
+  return amount < LEAST_AMOUNT && !CURRENCY.test(priced[0]) ? undefined : { amount, phrase: priced[0] };
+}
+const MINUTES = /\b(?:in|within|under|below|less than|(?:no|not) more than|not (?:over|longer than)|(?:can't|cant|cannot|can not|won't|wont|don't|dont|do not) (?:go|take|wait) (?:over|beyond|more than|longer than)|max|maximum|up ?to)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b|\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:max|or less|tops|ke andar|se pehle|tak|mein|me)\b/;
 
 const NO_LIMIT = /\b(?:(?:forget|ignore|remove|drop|lift) (?:the |my |that )?limits?|no limits?)\b(?! on\b)/;
 const ANY_PRICE =
@@ -204,11 +215,11 @@ export function readStated(message: string): Stated {
   const { allergens } = readAllergens(text);
   const wishes = withoutQuestions(text.replace(NOTHING_TO_AVOID, ". "));
 
-  const priced = AMOUNT.exec(text) ?? AMOUNT_FIRST.exec(text) ?? AMOUNT_ACCEPTED.exec(text) ?? AMOUNT_HINDI.exec(text) ?? AMOUNT_IN_HAND.exec(text);
-  const tooLittle = priced !== null && Number(priced[1]) < LEAST_AMOUNT && !CURRENCY.test(priced[0]);
-  const amount = tooLittle ? undefined : priced?.[1];
+  const amount = readAmount(text)?.amount;
+  // "Within 20" with no currency is too little for food, so it means minutes.
+  const tooLittle = amount === undefined ? /\bwithin\s+(\d{1,2})\b(?!\s*(?:km|%))/.exec(text) : null;
   const timed = MINUTES.exec(text);
-  const minutes = timed ? Number(timed[1] ?? timed[2]) : tooLittle && priced[0].startsWith("within") ? Number(priced[1]) : undefined;
+  const minutes = timed ? Number(timed[1] ?? timed[2]) : tooLittle ? Number(tooLittle[1]) : undefined;
   const diet = VEGAN.test(wishes) ? "vegan" : JAIN.test(wishes) ? "jain" : EGGETARIAN.test(wishes) ? "eggetarian" : VEGETARIAN.test(wishes) ? "veg" : undefined;
   const lifted: (keyof Limits)[] = [];
   if (!amount && (ANY_PRICE.test(text) || NO_LIMIT.test(text))) lifted.push("max_total");
@@ -216,7 +227,7 @@ export function readStated(message: string): Stated {
   return {
     allergens,
     ...(diet && { diet }),
-    ...(amount && { max_total: Number(amount) }),
+    ...(amount !== undefined && { max_total: amount }),
     ...(minutes !== undefined && { max_eta_minutes: minutes }),
     ...(lifted.length > 0 && { lifted }),
   };

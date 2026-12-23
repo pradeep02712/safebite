@@ -40,8 +40,11 @@ describe("tool contract", () => {
     expect((await call("add_to_cart", { dish_id: dish.dish_id, quantity: 2, mode: "set" })).data.total).toBe(dish.price * 2);
     expect((await call("view_cart")).data.items).toHaveLength(1);
     const { data: preview } = await call("preview_order");
-    expect(preview.next_step).toContain("clear yes");
-    const { data: order } = await call("place_order", { confirmation_id: preview.confirmation_id });
+    // Two of them may cost more than the ₹300 searched for, and then the total must be agreed.
+    const overLimit = dish.price * 2 > 300;
+    expect(preview.confirm_total_because).toEqual(overLimit ? [expect.stringContaining("above ₹300, the most that a search")] : []);
+    expect(preview.next_step).toContain(overLimit ? `exactly ₹${dish.price * 2}` : "clear yes");
+    const { data: order } = await call("place_order", { confirmation_id: preview.confirmation_id, ...(overLimit && { confirm_total: dish.price * 2 }) });
     expect(order).toMatchObject({ status: "PLACED", total: dish.price * 2 });
     expect((await call("track_order")).data.order_id).toBe(order.order_id);
     expect((await call("cancel_order", { order_id: order.order_id })).data.status).toBe("CANCELLED");

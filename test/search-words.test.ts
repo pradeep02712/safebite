@@ -72,6 +72,29 @@ describe.concurrent("limits and tastes written in the query", () => {
     expect((await search({}, { query: "dosa under 20" })).no_match!.reason).toBe("OUTSIDE_FILTERS");
   });
 
+  // Assistants pass on the user's own words. Money and time words are limits, not food that is not sold.
+  it.each([
+    ["spicy food below 300 bucks", 300],
+    ["I only have 200, something spicy", 200],
+    ["dosa, can't spend over 350", 350],
+    ["paneer, ceiling 250", 250],
+    ["I'm broke, 150 max", 150],
+    ["₹ 300 limit, dosa", 300],
+    ["₹300 ka budget hai, dosa", 300],
+    ["2 dosas, cap of 350", 350],
+    ["I have just ₹250 to spend", 250],
+  ])("reads the limit in %j", async (query, limit) => {
+    const found = await search({}, { query });
+    expect(found.no_match, query).toBeUndefined();
+    expect(dishes(found).every((d) => d.price <= limit), query).toBe(true);
+  });
+
+  it("reads time words as a limit, not a dish", async () => {
+    const found = await search({}, { query: "something that must arrive in 20 min" });
+    expect(found.no_match).toBeUndefined();
+    expect(dishes(found).every((d) => d.eta_minutes <= 20)).toBe(true);
+  });
+
   it("reads a whole sentence", async () => {
     const found = dishes(await search({}, { query: "order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian" }));
     expect(found.length).toBeGreaterThan(0);
@@ -117,7 +140,8 @@ describe.concurrent("restaurants, cuisines and things nobody sells", () => {
     const at = await search({ city: "Pune" }, { query: "gulab jamun from Chaat Point 23" });
     expect(at.restaurants.map((r) => r.restaurant_id)).toEqual(["R023"]);
     expect(names(at).every((n) => n.includes("Gulab Jamun"))).toBe(true);
-  });
+    // One search for each of the 111 open restaurants, which can take a while when every test file runs at once.
+  }, 60_000);
 
   it("finds cuisines, and desserts when asked for something sweet", async () => {
     expect((await search({ city: "Delhi" }, { query: "chinese food" })).restaurants.every((r) => r.cuisine === "Chinese")).toBe(true);

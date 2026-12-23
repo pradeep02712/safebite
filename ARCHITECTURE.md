@@ -42,8 +42,8 @@ model, which must preview again. Any other message withdraws the preview, so a l
 consent to an old order. The cost is that some genuine but wordy agreements need one more "yes".
 
 **When Genie asks and when it acts.** Searching and adding to a cart can be undone, so Genie does them without asking.
-Ordering spends money, so it always asks. Above ₹2,000, or above the user's usual budget, it asks twice, the second
-time with the exact total. It asks a clarifying question only when a request names no dish, cuisine, taste or limit.
+Ordering spends money, so it always asks. Above ₹2,000, above the user's usual budget, or above a price limit from a search for
+this order, it asks twice, the second time with the exact total. It asks a clarifying question only when a request names no dish, cuisine, taste or limit.
 
 **The user's own words are read by code as well.** If someone writes "no peanuts, under 300", `src/safety/stated.ts`
 extracts both. The allergen is added to every later search and cart change, and the limit to every later preview, even if the
@@ -84,6 +84,15 @@ for that one call only. The cost is that `search_restaurants` is no longer marke
 **One reader for allergies.** The chat understood "I'm allergic to peanuts", but search had a weaker reader of its own and took
 "allergic" for a dish, so its results included peanut dishes. Both now use `readAllergens` in `src/safety/stated.ts`, which also returns
 the text without those words, so that only food is searched for.
+
+**One reader for amounts.** An audit found the same problem with money. The chat read "₹300 ka budget" and "I only have 200" as
+limits, but search did not, so an outside assistant that passed on the user's words got no limit, or was told that "bucks" or "limit" is
+not sold. Search now falls back to `readAmount` in `src/safety/stated.ts`, and both read the same wordings.
+
+**A search limit asks about the total.** The same audit had an assistant search for "something spicy under 300" and then add two
+dishes of ₹272. The preview mentioned only dishes that cost more than ₹300 each, so ₹544 could be ordered on one yes. Now a total
+above a price limit from a search for this order needs the exact total agreed, like a total above the usual budget. It never refuses,
+because "under 300" may have meant each dish. The limit is part of the preview's fingerprint, so a new search that changes it voids the preview.
 
 **`/mcp` accepts browsers on any site, `/api` does not.** `/api` uses cookies, which a browser adds by itself, so other sites are
 refused. `/mcp` only reads a token that the caller must already know.

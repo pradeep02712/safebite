@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
 import { areaAt } from "../accounts/cities.ts";
-import { brokenLimits, emptyCart, readCart, withCart, type Cart, type CartItem } from "./cart.ts";
+import { brokenLimits, emptyCart, overSearchLimit, readCart, searchLimits, withCart, type Cart, type CartItem, type SearchLimits } from "./cart.ts";
 import { CommerceError } from "./errors.ts";
 import { CANCELLABLE_STAGES, orderStatus, orderTimeline, type OrderStatus } from "./order-status.ts";
 import type { Db, Shopper } from "./shopper.ts";
@@ -42,14 +42,15 @@ function deliveryAddress({ address, city, destination }: Shopper): string {
   return area ? `${area}, ${city} (no full address saved)` : `${city} city centre (no address saved)`;
 }
 
-/** Changes when anything the user agreed to changes: food, prices, address or dietary rules. */
-const fingerprint = (shopper: Shopper, cart: Cart) =>
+/** Changes when anything the user agreed to changes: food, prices, address, dietary rules, or a limit that needs the total agreed. */
+const fingerprint = (shopper: Shopper, cart: Cart, limits: SearchLimits) =>
   createHash("sha256")
     .update(
       JSON.stringify([
         cart.items.map((i) => [i.dish_id, i.quantity, i.unit_price, i.for ?? null]),
         [shopper.city, shopper.address, shopper.destination.lat, shopper.destination.lng],
         [shopper.diet, [...shopper.allergens].sort()],
+        overSearchLimit(limits, cart),
       ]),
     )
     .digest("hex");
@@ -61,10 +62,14 @@ function assertOrderable(cart: Cart): void {
   }
 }
 
-function reasonsToConfirmTotal(shopper: Shopper, total: number): string[] {
+/** Read in both preview and place, so an order is held to the same reasons that its preview gave. */
+function reasonsToConfirmTotal(shopper: Shopper, cart: Cart, limits: SearchLimits): string[] {
+  const { total } = cart;
   const reasons: string[] = [];
   if (total > HIGH_VALUE_TOTAL) reasons.push(`The total of ₹${total} is above ₹${HIGH_VALUE_TOTAL}.`);
   if (shopper.budget !== null && total > shopper.budget) reasons.push(`The total of ₹${total} is above the user's usual budget of ₹${shopper.budget}.`);
+  const searched = overSearchLimit(limits, cart);
+  if (searched !== null) reasons.push(`The total of ₹${total} is above ₹${searched}, the most that a search for this order allowed.`);
   return reasons;
 }
 
@@ -83,20 +88,21 @@ export function previewOrder(
     if (limits.max_eta_minutes !== undefined && cart.eta_minutes! > limits.max_eta_minutes) {
       throw new CommerceError("TOO_SLOW", `Delivery takes about ${cart.eta_minutes} minutes, longer than the ${limits.max_eta_minutes} the user allowed.`);
     }
+    const searched = await searchLimits(db, userId);
     const id = `conf_${randomBytes(18).toString("base64url")}`;
     const { rows } = await db.query<{ expires_at: Date }>(
       `insert into confirmations (id, user_id, cart_hash, total, expires_at)
        values ($1, $2, $3, $4, now() + make_interval(mins => $5)) returning expires_at`,
-      [id, userId, fingerprint(shopper, cart), cart.total, CONFIRMATION_MINUTES],
+      [id, userId, fingerprint(shopper, cart, searched), cart.total, CONFIRMATION_MINUTES],
     );
-    const notices = await brokenLimits(db, userId, cart);
+    const notices = brokenLimits(searched, cart);
     if (shopper.address !== null && !shopper.located) notices.push(`The area in this address is not one we know, so the delivery time is measured from the centre of ${shopper.city}.`);
     return {
       confirmation_id: id,
       expires_at: rows[0]!.expires_at.toISOString(),
       cart,
       address: deliveryAddress(shopper),
-      confirm_total_because: reasonsToConfirmTotal(shopper, cart.total),
+      confirm_total_because: reasonsToConfirmTotal(shopper, cart, searched),
       ...(notices.length > 0 && { notices }),
     };
   });
@@ -123,11 +129,12 @@ export function placeOrder(
     if (confirmation.expired) throw new CommerceError("CONFIRMATION_EXPIRED", `This confirmation is older than ${CONFIRMATION_MINUTES} minutes. Preview the order again.`);
 
     const cart = await readCart(db, shopper);
-    if (fingerprint(shopper, cart) !== confirmation.cart_hash) {
+    const limits = await searchLimits(db, userId);
+    if (fingerprint(shopper, cart, limits) !== confirmation.cart_hash) {
       throw new CommerceError("CART_CHANGED", "The cart, prices, address or profile changed after the preview. Preview the order again.");
     }
     assertOrderable(cart);
-    const reasons = reasonsToConfirmTotal(shopper, cart.total);
+    const reasons = reasonsToConfirmTotal(shopper, cart, limits);
     if (reasons.length > 0 && request.confirm_total !== cart.total) {
       throw new CommerceError(
         "TOTAL_NOT_CONFIRMED",

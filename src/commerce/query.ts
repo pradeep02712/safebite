@@ -1,6 +1,6 @@
 import { plainText } from "../plain-text.ts";
 import { isUnlistedAllergen, parseAllergen } from "../safety/allergens.ts";
-import { readAllergens } from "../safety/stated.ts";
+import { readAllergens, readAmount } from "../safety/stated.ts";
 
 // Assistants often pass on the user's own words, such as "spicy chicken for two under 300".
 // This separates the limits in them from the words that name food or a restaurant.
@@ -50,6 +50,8 @@ const FILLER = new Set(
     "hot fresh light heavy filling crispy crunchy soft creamy juicy cold warm homely authentic simple plain classic large big small plate plates bowl portion portions serving servings piece pieces " +
     "lunch dinner breakfast brunch snack snacks tonight today now evening morning night family office party main course item items option options near nearby me here around delivery delivered deliver " +
     "one two three four five six seven eight nine ten people person persons kids rs inr rupee rupees rupaye price priced cost costing " +
+    // Words about money and time that are left over once the amount or the minutes are read.
+    "buck bucks limit cap ceiling spend spending afford only just got left max maximum tops money cash broke wallet pocket must arrive reach reaches hour hours " +
     // Hinglish
     "kuch khana khane mujhe hume chahiye chaiye hai ho ka ki ke ko se mein wala wali wale ek karo kar mangao mangwa accha acha halka garam andar bhai yaar"
   ).split(" "),
@@ -109,6 +111,12 @@ export function parseQuery(query: string): ParsedQuery {
     text = text.replace(pattern, " ");
     return found;
   };
+  /** Wordings such as "I only have 200" or "₹300 ka budget", read as the chat reads them. */
+  const takeAmount = (): number | undefined => {
+    const said = readAmount(text);
+    if (said) text = text.replace(said.phrase, " ");
+    return said?.amount;
+  };
   const smallest = (found: RegExpMatchArray[], stretch = 1) =>
     found.length > 0 ? Math.min(...found.map((m) => Math.round(Number(m.slice(1).find(Boolean)) * stretch))) : undefined;
 
@@ -121,7 +129,7 @@ export function parseQuery(query: string): ParsedQuery {
   const within_budget = take(MY_BUDGET).length > 0;
   const [range] = take(PRICE_RANGE).map((m) => [Number(m[1]), Number(m[2])].sort((a, b) => a - b));
   const about = smallest(take(ABOUT), 1.2);
-  const price = smallest(take(PRICE)) ?? range?.[1] ?? about;
+  const price = smallest(take(PRICE)) ?? range?.[1] ?? about ?? takeAmount();
   take(COMPARED_WITH);
   const cheap = take(CHEAP).length > 0;
   const fast = take(FAST).length > 0;

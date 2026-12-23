@@ -125,6 +125,8 @@ export async function answerWithoutModel(deps: GenieDeps, userId: string, messag
     } else if (CHECKOUT.test(message.trim())) await previewAgain(turn, chat.limits);
     else if (ABOUT_AN_ORDER.test(message)) turn.say(wording.basicOrderHelp(turn.hinglish));
     else if (EDIT.test(message.trim())) turn.say(wording.basicEdit(turn.hinglish));
+    // A yes to "Shall I go over that limit?" has already lifted it, so the cart can be shown again.
+    else if (isPlainYes(message) && refusedLimits(chat.turns.at(-1)?.reply).length > 0) await previewAgain(turn, chat.limits);
     else if (GREETING.test(message.trim()) || isPlainYes(message) || isUnclear(message)) turn.say(wording.basicAsk(turn.hinglish));
     else {
       const found = await turn.call("search_restaurants", { query: message.slice(0, MAX_QUERY), ...(chat.avoiding.length > 0 && { exclude_allergens: chat.avoiding }) });
@@ -220,6 +222,8 @@ async function confirm(turn: TurnState, pending: Pending, limits: Limits): Promi
 async function previewAgain(turn: TurnState, limits: Limits): Promise<void> {
   const result = await turn.call("preview_order", { ...limits });
   if (result.ok) turn.ask(result.data as Preview, false);
+  // A stated limit is a question for the user, and a plain yes to it lifts the limit.
+  else if (/^(?:OVER_LIMIT|TOO_SLOW)\b/.test(result.data)) turn.sayNext(wording.overLimit(result.data, turn.hinglish));
   else turn.sayNext(wording.notPlaced(result.data));
 }
 

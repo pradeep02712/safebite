@@ -60,6 +60,17 @@ describe("ordering", () => {
     expect((await p.say("haan")).order).toMatchObject({ total: 3430 });
   });
 
+  // The model searched under ₹350, then ordered two. Code asks about the total even though the model passed no limit.
+  it("asks twice when the total passes a limit the model searched with", async () => {
+    const p = await person();
+    const model = scriptedModel({ call: [["search_restaurants", { query: "dosa", max_price: 350 }]] }, { call: [["add_to_cart", { dish_id: "D0001", quantity: 2 }], ["preview_order", {}]] });
+    await p.say("two dosas", model);
+    const again = await p.say("yes");
+    expect(again.text).toMatch(/above ₹350, the most that a search for this order allowed\. Do you agree to pay exactly ₹686\?/);
+    expect(await p.orders()).toHaveLength(0);
+    expect((await p.say("yes")).order).toMatchObject({ total: 686 });
+  });
+
   it("answers in Hinglish", async () => {
     const p = await person();
     expect((await p.say("mujhe dosa chahiye", addAndPreview())).text).toContain("Order kar doon?");
@@ -372,8 +383,9 @@ describe("chat over HTTP", () => {
     const id = await insertUser(pool);
     const { token } = await issueToken(pool, id, "mcp");
     const app = genieRoutes({ pool, ...options });
-    return (method: string, path: string, body?: object) =>
+    const send = (method: string, path: string, body?: object) =>
       app.request(path, { method, headers: { Authorization: `Bearer ${token}` }, ...(body && { body: JSON.stringify(body) }) });
+    return Object.assign(send, { userId: id });
   };
 
   it("streams tools, text, preview and cost, and remembers the chat", async () => {
@@ -416,8 +428,21 @@ describe("chat over HTTP", () => {
         const events = [...stream.matchAll(/^data: ?(.+)$/gm)].map((m) => JSON.parse(m[1]!));
         return { events, text: events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join(""), dishes: events.flatMap((e) => e.tool?.dishes ?? []) };
       };
-      return { say, saved: async () => (await (await send("GET", "/chat")).json()) as any };
+      return { say, send, saved: async () => (await (await send("GET", "/chat")).json()) as any };
     };
+
+    it("asks before going over a stated limit, and a yes shows the order again", async () => {
+      const { say, send } = await start();
+      await say("masala dosa under 300");
+      await changeCart(pool, send.userId, { dish_id: "D0001", quantity: 2 });
+      const refused = await say("Order my cart", { review: true });
+      expect(refused.text).toBe("The total is ₹686, above the limit of ₹300 you gave. Shall I go over that limit, or would you like something else?");
+      const again = await say("yes");
+      expect(again.events.some((e) => e.type === "preview")).toBe(true);
+      // The search also asked for ₹300 or less, so the total is agreed separately.
+      expect((await say("yes")).text).toContain("Do you agree to pay exactly ₹686?");
+      expect((await say("yes")).events.some((e) => e.type === "order")).toBe(true);
+    });
 
     it("says that it cannot edit the cart, and answers an open question with dishes", async () => {
       const { say } = await start();

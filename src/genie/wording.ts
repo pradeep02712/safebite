@@ -20,7 +20,7 @@ export function askToConfirm(preview: Preview, hinglish: boolean): string {
 export const askAgain = (preview: Preview, hinglish: boolean): string =>
   hinglish
     ? `Ek baar aur confirm kijiye: total ₹${preview.cart.total} hai, jo aapki limit ya ₹2000 se zyada hai. Kya main exactly ₹${preview.cart.total} ka order kar doon?`
-    : `One more check, because this is a larger order. ${preview.confirm_total_because.join(" ").replace("the user's", "your")} Do you agree to pay exactly ₹${preview.cart.total}?`;
+    : `One more check before I order. ${preview.confirm_total_because.join(" ").replace("the user's", "your")} Do you agree to pay exactly ₹${preview.cart.total}?`;
 
 export const placed = (order: Order, hinglish: boolean): string =>
   hinglish

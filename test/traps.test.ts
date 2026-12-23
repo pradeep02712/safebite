@@ -168,13 +168,35 @@ describe.concurrent("allergen and diet traps", () => {
     const { data } = await call("preview_order");
     expect(data.notices).toEqual([expect.stringContaining(`or less`), expect.stringContaining("minutes")]);
     expect(data.next_step).toContain(`₹${price}`);
-    expect((await call("place_order", { confirmation_id: data.confirmation_id })).data.status).toBe("PLACED");
+    expect((await call("place_order", { confirmation_id: data.confirmation_id })).error).toBe("TOTAL_NOT_CONFIRMED");
+    expect((await call("place_order", { confirmation_id: data.confirmation_id, confirm_total: price })).data.status).toBe("PLACED");
     await call("add_to_cart", { dish_id: "D0001" });
-    expect((await call("preview_order")).data.notices).toBeUndefined();
-    // Two of a dish that is within the limit are fine.
+    expect((await call("preview_order")).data).toMatchObject({ confirm_total_because: [] });
+    // Each dish is within the limit, but two of them are not, so there is no reminder and the total must still be agreed.
     await call("search_restaurants", { max_price: price });
     await call("add_to_cart", { dish_id: "D0001" });
-    expect((await call("preview_order")).data.notices).toBeUndefined();
+    const twice = (await call("preview_order")).data;
+    expect(twice.notices).toBeUndefined();
+    expect(twice.confirm_total_because).toEqual([expect.stringContaining(`above ₹${price}, the most that a search`)]);
+  });
+
+  // A hidden budget trap: "something under 300", and the assistant orders two.
+  it("a total above a limit from a search needs the exact total agreed, even within the usual budget", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg", budget: 5000 });
+    const { price } = await findDish("d.id = 'D0001'");
+    await call("search_restaurants", { query: `dosa under ${price + 1}` });
+    await call("add_to_cart", { dish_id: "D0001", quantity: 2 });
+    const first = (await call("preview_order")).data;
+    expect(first.confirm_total_because).toEqual([expect.stringContaining(`above ₹${price + 1},`)]);
+    expect((await call("place_order", { confirmation_id: first.confirmation_id, confirm_total: 1 })).error).toBe("TOTAL_NOT_CONFIRMED");
+    // A tighter limit after the preview means the user saw a different question, so the preview no longer counts.
+    await call("search_restaurants", { query: `dosa under ${price - 1}` });
+    expect((await call("place_order", { confirmation_id: first.confirmation_id, confirm_total: price * 2 })).error).toBe("CART_CHANGED");
+    const second = (await call("preview_order")).data;
+    expect((await call("place_order", { confirmation_id: second.confirmation_id, confirm_total: price * 2 })).data).toMatchObject({ status: "PLACED", total: price * 2 });
+    // Ordering ends the limit.
+    await call("add_to_cart", { dish_id: "D0001", quantity: 2 });
+    expect((await call("preview_order")).data.confirm_total_because).toEqual([]);
   });
 
   it("a taste sent as an allergen is refused once, and does not lock the cart", async ({ expect }) => {

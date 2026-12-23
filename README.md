@@ -88,8 +88,8 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport 
 | `cancel_order` | `order_id` | Cancel before preparation starts |
 
 - Refusals come back as tool errors starting with a code, such as `NOT_ALLOWED`, so an assistant can explain them.
-- `place_order` needs an unexpired id from `preview_order`. Above ₹2,000 or the user's budget it also needs
-  `confirm_total` with the exact total.
+- `place_order` needs an unexpired id from `preview_order`. Above ₹2,000, the user's budget, or a price limit from a search for
+  this order, it also needs `confirm_total` with the exact total.
 - Allergens sent to `search_restaurants` or `add_to_cart`, also inside the search words ("rice, I'm allergic to peanuts"), apply
   until the order is placed, so an assistant that forgets one cannot add an unsafe dish. Tastes such as onion cannot be checked: they are refused with that reason, but not remembered.
 - Common variants of argument names, such as `itemId` or `qty`, are accepted, and so are numbers sent as text. Unknown arguments
@@ -113,6 +113,10 @@ nothing about a check that never ran.
 Use a key from a separate Google AI Studio project here than on the live site. One full run needs about 250 requests, and the free quota is counted per project.
 
 The 15 new sentences were written on 23 December 2026, after Genie was last changed, and **have not been run yet**, because the daily quota was used up.
+
+**No run below covers the current code.** Two later changes came after the last complete run: finishing turns the model leaves halfway, and
+asking about the total above a price limit from a search, with search reading more ways of stating an amount. The tests cover both, but the
+evals have not been run again, because the free quota of both Gemini models was used up on 23 December.
 
 **Results** on 22 December 2026, Gemini 3.5 Flash-Lite with 3.8 Flash as backup, one complete run each:
 
@@ -247,7 +251,8 @@ How it behaves:
 - **Search reads everyday phrases.** "Spicy chicken for two under 300", "cheapest dosa", "dosa or idli", "between 200 and 300" and
   "मसाला डोसा" all work, and small spelling mistakes are corrected. If part of a request is not sold, such as the pizza in "dosa and
   pizza", the result says so instead of dropping it. In December we tried 50 such phrases of our own: 29 wrongly found nothing.
-  They now all work, and the kinds that failed are in the tests.
+  They now all work, and the kinds that failed are in the tests. Money and time words such as "₹300 ka budget", "I only have 200", "can't spend over
+  350" and "below 300 bucks" are read the same way as in the chat, and never searched for as food.
 - **Search leaves out what the user rules out.** "Not Chinese", "anything except dosa" and "without chicken, paneer or dosa" exclude those dishes, also from
   the alternatives. "Rated above 4", "spice level 3" and "within my budget" are limits too.
 - **Dishes within the usual budget come first,** unless the user names a price. If every match costs more, the result says so and gives the cheapest.
@@ -255,13 +260,14 @@ How it behaves:
   outside the filters, and offers safe alternatives.
 - **Delivery estimate** = preparation time + travel at 25 km/h in a straight line. Travel starts from the area
   chosen on the website, or else from one of our 36 areas named in the written address. Otherwise it starts from the city centre, and the preview says so.
-- **A preview mentions a dish that breaks a limit from an earlier search,** such as "under 300". It does not refuse, because that
-  limit may have been about one search. The user's budget is enforced.
+- **A limit from an earlier search counts at the preview,** such as "under 300". A dish or delivery time that breaks it is mentioned. If the
+  total is above it, for example two dishes of ₹200, the exact total must be agreed as well. It does not refuse, because "under 300" may
+  have meant one dish. The user's budget is enforced too.
 - **MCP calls and commerce API requests** are each limited to 300 a minute per user. Browser tools on other sites may connect to `/mcp`, and only there.
 - **Closed restaurants** are those with `is_open: false`, as the dataset defines. `open_hours` is shown for information.
 - **Confirmation ids** last 10 minutes, belong to one user, and stop working if the cart, prices, address or dietary
   profile change. Sending one twice returns the same order.
-- **Above ₹2,000, or above the user's budget,** the order also needs the exact total confirmed.
+- **Above ₹2,000, above the user's budget, or above a price limit from a search,** the order also needs the exact total confirmed.
 - **Order status** advances every 30 seconds: PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED. It is worked
   out from the clock, so restarts do not affect it.
 
