@@ -49,6 +49,8 @@ export interface SearchResult {
   restaurants: RestaurantResult[];
   /** What part of the request these results do not cover, so nothing is left out silently. */
   note?: string;
+  /** Everything avoided from now on, so the assistant can see what was understood. */
+  avoiding?: string[];
   /** Present only when nothing matched: why, and what could be offered instead. */
   no_match?: {
     reason: NoMatchReason;

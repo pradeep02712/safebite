@@ -351,6 +351,17 @@ describe("chat over HTTP", () => {
       return { say, saved: async () => (await (await send("GET", "/chat")).json()) as any };
     };
 
+    it("says that it cannot edit the cart, and answers an open question with dishes", async () => {
+      const { say } = await start();
+      for (const edit of ["make it two", "swap the dosa for something less spicy", "remove it please"]) {
+        const { text, dishes } = await say(edit);
+        expect([edit, text, dishes.length]).toEqual([edit, expect.stringContaining("Use + and - in the cart"), 0]);
+      }
+      const { text, dishes } = await say("what do you recommend for lunch?");
+      expect(text).toContain("Press Add");
+      expect(dishes.length).toBeGreaterThan(0);
+    });
+
     it("searches for the user's words under every rule, and says that is all it is", async () => {
       const { say, saved } = await start();
       await say("no dairy please");

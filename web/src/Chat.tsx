@@ -5,6 +5,7 @@ import { Mark } from "./marks.tsx";
 import { describeRules, label, markFor } from "./ProfileFields.tsx";
 import { Shelf, Start } from "./Shelf.tsx";
 import { isFinished, NOW, STAGES } from "./stages.ts";
+import { suggestionFor } from "./time-of-day.ts";
 import { ConfirmButton, Problem } from "./ui.tsx";
 import { ORDER_OPENING } from "../../src/genie/wording.ts";
 import { useSpeech } from "./speech.ts";
@@ -21,11 +22,12 @@ interface Message {
 
 // Each of these has matching dishes in all six cities. Dosa, biryani and desserts do not.
 const EXAMPLES: Record<User["diet"], string[]> = {
-  veg: ["Something spicy under ₹300", "A mild lunch under ₹300", "Kuch paneer ka chahiye"],
-  jain: ["Something mild under ₹300", "A Jain rice dish", "Kuch halka khana chahiye"],
-  eggetarian: ["Something spicy under ₹300", "An egg dish for lunch", "Kuch paneer ka chahiye"],
-  nonveg: ["A chicken dish for two", "Something spicy under ₹300", "Kuch teekha khana hai, 300 ke andar"],
+  veg: ["Something spicy under ₹300", "Kuch paneer ka chahiye"],
+  jain: ["Something mild under ₹300", "Kuch halka khana chahiye"],
+  eggetarian: ["An egg dish", "Kuch paneer ka chahiye"],
+  nonveg: ["A chicken dish for two", "Kuch teekha khana hai, 300 ke andar"],
 };
+const examplesFor = (diet: User["diet"], hour: number) => [suggestionFor(hour), ...EXAMPLES[diet]];
 
 const TOOL_NAMES: Record<string, [doing: string, done: string]> = {
   search_restaurants: ["Searching restaurants", "Searched restaurants"],
@@ -136,7 +138,7 @@ export function Chat({ saved, user, cart, order, mentioned, ask, onChange }: Pro
         {!saved.online && <p className="notice">Genie has no AI model connected yet. Type a dish and you get a basic search instead.</p>}
         {saved.failing && messages.length === 0 && <p className="notice">Genie's AI is not available right now. Type a dish for a basic search, or add one below. You can still order.</p>}
         {messages.length === 0 && (
-          <Start user={user} examples={EXAMPLES[user.diet]} cart={cart} onChange={onChange} onReview={review} onSay={(t) => void send(t)} />
+          <Start user={user} examples={examplesFor(user.diet, new Date().getHours())} cart={cart} onChange={onChange} onReview={review} onSay={(t) => void send(t)} />
         )}
         {messages.map((m, i) => {
           const last = i === messages.length - 1;

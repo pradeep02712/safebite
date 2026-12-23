@@ -2,6 +2,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { createMcpHandler, type AuthInfo, type McpServerFactory } from "@modelcontextprotocol/server";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { cors } from "hono/cors";
 import { compress } from "hono/compress";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
@@ -11,6 +12,8 @@ import { normalizeToolCall } from "./mcp/aliases.ts";
 export interface AppDeps {
   /** Resolves a bearer token to its user, or null when it is unknown or expired. */
   verifyToken: (token: string) => Promise<AuthInfo | null>;
+  /** False when this user has sent too many MCP requests. Without it there is no limit. */
+  allowMcpCall?: (userId: string) => Promise<boolean>;
   createMcpServer: McpServerFactory;
   /** Account and commerce routes, served under /api. */
   api?: Hono<any>;
@@ -71,6 +74,10 @@ export function createApp(deps: AppDeps): Hono {
     app.route("/api", deps.api);
   }
 
+  // Tools that run in a browser may connect from any site. That is safe here and only here: this endpoint reads a
+  // token that the caller must know, and never a cookie that a browser would add by itself.
+  app.use("/mcp", cors({ origin: "*", allowMethods: ["GET", "POST", "DELETE"], exposeHeaders: ["Mcp-Session-Id", "WWW-Authenticate", "Retry-After"], maxAge: 86400 }));
+
   app.all("/mcp", bodyLimit({ maxSize: 256 * 1024 }), async (c) => {
     const token = bearerToken(c);
     const authInfo = token ? await deps.verifyToken(token) : null;
@@ -78,6 +85,9 @@ export function createApp(deps: AppDeps): Hono {
       return c.json({ error: "unauthorized", message: "Send a valid token as 'Authorization: Bearer <token>'." }, 401, {
         "WWW-Authenticate": "Bearer",
       });
+    }
+    if (deps.allowMcpCall && !(await deps.allowMcpCall(authInfo.clientId))) {
+      return c.json({ error: "TOO_MANY_REQUESTS", message: "Too many requests. Try again in a minute." }, 429, { "Retry-After": "60" });
     }
     if (c.req.method !== "POST") return mcp.fetch(c.req.raw, { authInfo });
 

@@ -3,7 +3,7 @@ import type pg from "pg";
 import { forgetMention } from "../commerce/cart.ts";
 import type { DishSummary, SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
-import type { Limits } from "./stated.ts";
+import type { Limits } from "../safety/stated.ts";
 
 export interface ToolTrace {
   name: string;

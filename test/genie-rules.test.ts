@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { isPlainYes, isUnclear } from "../src/genie/consent.ts";
 import { costUsd } from "../src/genie/pricing.ts";
-import { readStated } from "../src/genie/stated.ts";
+import { readStated } from "../src/safety/stated.ts";
 
 describe("plain yes", () => {
   it.each(["yes", "Yes!", "yes please", "ok", "Okay, place the order", "sure, go ahead", "place it", "haan", "Haan ji", "haan kar do",
-    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it", "yes thanks", "haan haan", "ok good", "yess", "yea", "yup go", "confirm karo", "haan bhai kar de", "ok go", "proceed with order", "book it", "let's do it", "ok place it, thanks", "ha", "yes I confirm", "I agree", "sure, why not", "haan ji mangwa do", "ok mangwa lo"])("%s agrees", (m) => {
+    "theek hai", "ok kardo", "order kar do", "bilkul", "हाँ", "ठीक है", "yes, that is correct", "confirm order", "do it", "yes thanks", "haan haan", "ok good", "yess", "yea", "yup go", "confirm karo", "haan bhai kar de", "ok go", "proceed with order", "book it", "let's do it", "ok place it, thanks", "ha", "yes I confirm", "I agree", "sure, why not", "haan ji mangwa do", "ok mangwa lo", "of course", "sure thing", "chalega", "haan chalega"])("%s agrees", (m) => {
     expect(isPlainYes(m)).toBe(true);
   });
 
   it.each(["", "no", "yes?", "yes but make it two", "yes, and add a coke", "haan do", "haan, do dosa", "ok cancel", "not yes", "don't place it",
     "do not place the order", "yes no", "order", "order pizza", "is it ok", "yes 2", "nahi", "haan par mirchi kam", "wait", "👍 later", "good",
-    "never do it", "mat kar do", "theek karo", "theek kar do", "let's go with dosa", "ok go back", "cancel karo", "haan cancel kar de", "book a table", "go", "not good", "👎", "why not", "why not a dosa", "I", "I don't agree", "I disagree", "yes, I want two", "dosa mangwa do", "haan do mangwa lo", "yes ".repeat(40)])("%s does not", (m) => {
+    "never do it", "mat kar do", "theek karo", "theek kar do", "let's go with dosa", "ok go back", "cancel karo", "haan cancel kar de", "book a table", "go", "not good", "👎", "why not", "why not a dosa", "I", "I don't agree", "I disagree", "yes, I want two", "dosa mangwa do", "haan do mangwa lo", "of course not", "nahi chalega", "chalega kya", "dosa chalega", "yes ".repeat(40)])("%s does not", (m) => {
     expect(isPlainYes(m)).toBe(false);
   });
 });
@@ -55,6 +55,16 @@ describe("stated limits and allergens", () => {
     ["I have a sesame allergy", { allergens: ["sesame"] }],
     ["mujhe til se allergy hai", { allergens: ["til"] }],
     ["allergic to sesame and want a dosa", { allergens: ["sesame"] }],
+    ["I'm celiac, get me noodles", { allergens: ["gluten"] }],
+    ["I have coeliac disease", { allergens: ["gluten"] }],
+    ["I'm not celiac", { allergens: [] }],
+    ["gluten sensitivity", { allergens: ["gluten"] }],
+    // After a comma, a dish is what they want.
+    ["no peanuts, paneer tikka please", { allergens: ["peanut"] }],
+    ["no nuts, egg curry", { allergens: ["peanut", "tree_nut"] }],
+    ["no peanuts, egg please", { allergens: ["peanut", "egg"] }],
+    ["dosa in half an hour", { allergens: [], max_eta_minutes: 30 }],
+    ["biryani within 1.5 hours", { allergens: [], max_eta_minutes: 90 }],
     ["lactose intolerant", { allergens: ["dairy"] }],
     ["I have a gluten intolerance", { allergens: ["gluten"] }],
     ["allergies: peanuts and soy", { allergens: ["peanut", "soy"] }],

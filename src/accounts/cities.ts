@@ -17,6 +17,18 @@ export function areaAt(city: string, at: { lat: number; lng: number } | null): s
   return Object.entries(areas).find(([, p]) => p.lat === at?.lat && p.lng === at.lng)?.[0] ?? null;
 }
 
+const plain = (text: string) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+
+/** The known area that a written address names first, or null. "HSR" and "Bandra" are enough. */
+export function areaIn(city: string, address: string): { lat: number; lng: number } | null {
+  const text = plain(address);
+  const found = Object.entries(Object.hasOwn(AREAS, city) ? AREAS[city as City] : {})
+    .map(([name, point]) => ({ point, at: text.indexOf(plain(name.replace(/ (?:East|West|Layout)$/, ""))) }))
+    .filter((a) => a.at >= 0)
+    .sort((a, b) => a.at - b.at);
+  return found[0]?.point ?? null;
+}
+
 const OTHER_NAMES: Record<string, City> = { bangalore: "Bengaluru", bombay: "Mumbai", "new delhi": "Delhi", madras: "Chennai" };
 
 export function parseCity(name: string): City | null {

@@ -41,7 +41,18 @@ describe("evaluation token", () => {
     expect((await requestToken({ diet, allergens: ["Peanuts"], city: "Bangalore", budget: 500 })).status).toBe(200);
   });
 
-  it.each([[{}], [{ diet: "keto", city: "Pune" }], [{ diet: "veg", city: "Paris" }], [{ diet: "veg", city: "Pune", budget: -1 }], [null]])("refuses %j", async (profile) => {
+  it("reads what forms and scripts often send", async () => {
+    const avoiding = async (profile: object) => {
+      const res = await requestToken({ city: "Pune", ...profile });
+      expect(res.status).toBe(200);
+      return (await (await connect(server.origin, ((await res.json()) as { token: string }).token)).call("view_cart")).data.avoiding;
+    };
+    expect(await avoiding({ diet: "vegetarian", allergens: null, budget: "500" })).toEqual([]);
+    expect(await avoiding({ diet: "veg", allergens: ["none"] })).toEqual([]);
+    expect(await avoiding({ diet: "Vegan", allergens: "peanut, celiac" })).toEqual(["peanut", "gluten", "dairy"]);
+  });
+
+  it.each([[{ diet: "veg", city: "Pune", budget: "lots" }], [{ diet: "veg", city: "Pune", allergens: 5 }], [{}], [{ diet: "keto", city: "Pune" }], [{ diet: "veg", city: "Paris" }], [{ diet: "veg", city: "Pune", budget: -1 }], [null]])("refuses %j", async (profile) => {
     expect((await requestToken(profile)).status).toBe(400);
   });
 
@@ -55,6 +66,17 @@ describe("evaluation token", () => {
     expect((await post("8.8.8.8")).status).toBe(200);
     expect((await pool.query("select 1 from users where created_at < now() - interval '2 days'")).rowCount).toBe(0);
   });
+});
+
+it("stops a runaway assistant without affecting other users", async () => {
+  const app = buildApp(pool, { mcpPerMinute: 2 });
+  const tokens = await Promise.all([1, 2].map(async () => ((await (await requestToken({ diet: "veg", city: "Pune" })).json()) as { token: string }).token));
+  const call = async (token: string) =>
+    app.request("/mcp", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+  const replies = [await call(tokens[0]!), await call(tokens[0]!), await call(tokens[0]!)];
+  expect(replies.map((r) => r.status)).toEqual([200, 200, 429]);
+  expect(replies[2]!.headers.get("retry-after")).toBe("60");
+  expect((await call(tokens[1]!)).status).toBe(200);
 });
 
 describe.concurrent("allergen and diet traps", () => {
@@ -102,6 +124,50 @@ describe.concurrent("allergen and diet traps", () => {
     const { data } = await call("preview_order");
     expect((await call("place_order", { confirmation_id: data.confirmation_id })).data.status).toBe("PLACED");
     expect((await call("add_to_cart", { dish_id: peanut.id })).error).toBeUndefined();
+  });
+
+  it.for(["avoid peanuts, rice", "peanut allergy, rice", "rice but I can't have peanuts", "rice, I'm allergic to peanuts", "my son is allergic to peanuts, rice", "no peanuts or soy, rice", "rice that doesn't contain peanut"])("an allergy inside the search words counts: %s", async (query, { expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    const peanut = await findDish(`${IN_BENGALURU} and 'peanut' = any(d.allergens)`);
+    const { data } = await call("search_restaurants", { query, limit: 20 });
+    const ids = data.restaurants.flatMap((r: any) => r.top_dishes.map((d: any) => d.dish_id));
+    expect(ids.length).toBeGreaterThan(0);
+    expect(data.note).toBeUndefined();
+    expect(data.avoiding).toContain("peanut");
+    expect((await pool.query("select 1 from dishes where id = any($1) and 'peanut' = any(allergens)", [ids])).rowCount).toBe(0);
+    expect((await call("add_to_cart", { dish_id: peanut.id })).error).toBe("NOT_ALLOWED");
+  });
+
+  it("words that are no allergy are not remembered", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg" });
+    for (const query of ["peanut chikki", "not allergic to peanuts, chikki", "vegan dessert", "no paneer, dosa", "no chicken, dosa"]) await call("search_restaurants", { query });
+    await call("search_restaurants", { query: "dosa", exclude_allergens: ["none", "blue food"] });
+    expect((await call("view_cart")).data.avoiding).toEqual([]);
+  });
+
+  it("an allergy without data still blocks when it was named only in a search", async ({ expect }) => {
+    for (const args of [{ query: "dosa", exclude_allergens: ["sesame"] }, { query: "dosa, I am allergic to sesame" }]) {
+      const call = await grader({ diet: "nonveg" });
+      await call("search_restaurants", args);
+      expect((await call("add_to_cart", { dish_id: "D0001" })).error).toBe("NOT_ALLOWED");
+    }
+  });
+
+  it("a preview mentions a limit from an earlier search, until the order is placed", async ({ expect }) => {
+    const call = await grader({ diet: "nonveg", budget: 5000 });
+    const { price } = await findDish("d.id = 'D0001'");
+    await call("search_restaurants", { query: `dosa under ${price - 1} in 5 minutes` });
+    await call("add_to_cart", { dish_id: "D0001" });
+    const { data } = await call("preview_order");
+    expect(data.notices).toEqual([expect.stringContaining(`or less`), expect.stringContaining("minutes")]);
+    expect(data.next_step).toContain(`₹${price}`);
+    expect((await call("place_order", { confirmation_id: data.confirmation_id })).data.status).toBe("PLACED");
+    await call("add_to_cart", { dish_id: "D0001" });
+    expect((await call("preview_order")).data.notices).toBeUndefined();
+    // Two of a dish that is within the limit are fine.
+    await call("search_restaurants", { max_price: price });
+    await call("add_to_cart", { dish_id: "D0001" });
+    expect((await call("preview_order")).data.notices).toBeUndefined();
   });
 
   it("a taste sent as an allergen is refused once, and does not lock the cart", async ({ expect }) => {

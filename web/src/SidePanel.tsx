@@ -202,6 +202,7 @@ function ProfileCard({ user, onUser, onChange }: { user: User; onUser: (user: Us
         <h2>Your food rules</h2>
         <p className="rules"><Mark type={markFor(user.diet)} silent /> {describeRules(user)}</p>
         <p className="small">Delivering in {placeName(user)}{user.budget !== null && `, usually under ₹${user.budget}`}</p>
+        {user.address && !user.location && <p className="small">Delivery times are measured from the city centre. Choose your area for better ones.</p>}
         <button onClick={() => { setForm(fromUser(user)); setEditing(true); }}>Change rules</button>
       </section>
     );

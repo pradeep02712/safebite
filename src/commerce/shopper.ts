@@ -18,6 +18,8 @@ export interface Shopper {
   address: string | null;
   /** Where food is delivered: the saved position, or the city centre when there is none. */
   destination: Point;
+  /** False when `destination` is only the middle of the city. */
+  located: boolean;
   budget: number | null;
   /** Friends who joined the open group order. */
   friends: number;
@@ -27,7 +29,7 @@ export async function loadShopper(db: Db, userId: string): Promise<Shopper> {
   const { rows } = await db.query(
     `select u.id, u.diet, u.city, u.address, u.budget, u.allergens || coalesce(c.extra_allergens, '{}') || friends.allergens as allergens,
             friends.diets, cardinality(friends.diets) as friends,
-            coalesce(u.lat, centre.lat) as lat, coalesce(u.lng, centre.lng) as lng
+            u.lat is not null as located, coalesce(u.lat, centre.lat) as lat, coalesce(u.lng, centre.lng) as lng
      from users u
      left join carts c on c.user_id = u.id
      cross join lateral (select avg(lat) lat, avg(lng) lng from restaurants r where r.city = u.city) centre
@@ -48,5 +50,5 @@ export async function loadShopper(db: Db, userId: string): Promise<Shopper> {
 export async function inCity(db: Db, shopper: Shopper, city: string): Promise<Shopper> {
   if (city === shopper.city) return shopper;
   const { rows } = await db.query<Point>("select avg(lat) lat, avg(lng) lng from restaurants where city = $1", [city]);
-  return { ...shopper, city, address: null, destination: rows[0]!, browsing: true };
+  return { ...shopper, city, address: null, destination: rows[0]!, located: false, browsing: true };
 }

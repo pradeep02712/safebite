@@ -55,5 +55,10 @@ export const basicOrderHelp = (hinglish: boolean): string =>
     ? "Apna order aap cart wale panel mein dekh ya cancel kar sakte hain."
     : "You can follow your order, or cancel it while that is still possible, in the order panel.";
 
+export const basicEdit = (hinglish: boolean): string =>
+  hinglish
+    ? "Abhi main chat se cart nahi badal sakta. Cart mein + aur - se badaliye, ya nayi dish ka naam likhiye."
+    : "I cannot change your cart from the chat right now. Use + and - in the cart, or type a dish to search for another one.";
+
 export const basicAsk = (hinglish: boolean): string =>
   hinglish ? "Dish ya cuisine ka naam likhiye, jaise \"paneer 300 ke andar\"." : 'Type a dish or cuisine, such as "paneer under 300".';

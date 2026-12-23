@@ -1,5 +1,6 @@
 import { plainText } from "../plain-text.ts";
-import { parseAllergen } from "../safety/allergens.ts";
+import { isUnlistedAllergen, parseAllergen } from "../safety/allergens.ts";
+import { readAllergens } from "../safety/stated.ts";
 
 // Assistants often pass on the user's own words, such as "spicy chicken for two under 300".
 // This separates the limits in them from the words that name food or a restaurant.
@@ -21,6 +22,8 @@ export interface ParsedQuery {
   jain: boolean;
   /** From "no peanuts" or "gluten free". Added to the user's own allergens, never replacing them. */
   exclude_allergens: string[];
+  /** Those of them that sound like an allergy, not a taste for this one dish. They hold until the order is placed. */
+  lasting_allergens: string[];
   /** Things to leave out that restaurants give no data on, such as "coriander". */
   uncheckable: string[];
 }
@@ -28,7 +31,8 @@ export interface ParsedQuery {
 /** Words that say nothing about which dish is meant. */
 const FILLER = new Set(
   (
-    "a an the some any me my i am we us our you that this it is are be arrives arriving want wants need get give order find show search looking craving food foods dish dishes meal please pls something anything " +
+    "a an the some any me my i am im m but we us our you that this it is are be arrives arriving want wants need get give order find show search looking craving food foods dish dishes meal please pls something anything " +
+    "do him her them us what whats which should would could can recommend recommended recommendation recommendations suggest suggestion suggestions hungry feel feeling like eat eating have has try add " +
     "from for of to in at on by no not without too very really so bit little less more good best nice tasty yummy delicious great popular famous top highest high rated rating favourite favorite special " +
     "hot fresh light heavy filling crispy crunchy soft creamy juicy cold ice warm homely authentic simple plain classic large big small plate plates bowl portion portions serving servings piece pieces " +
     "lunch dinner breakfast brunch snack snacks tonight today now evening morning night family office party main course item items option options near nearby me here around delivery delivered deliver " +
@@ -56,6 +60,8 @@ const PRICE = new RegExp(
 );
 const CHEAP = /\b(?:cheap(?:est|er)?|affordable|inexpensive|economical|budget|lowest price|sasta|saste|sasti)\b/g;
 const FAST = /\b(?:fast(?:est|er)?|quick(?:est|er|ly)?|soonest|earliest|asap|as soon as possible|jaldi)\b/g;
+/** "I'm not allergic to peanuts" names no food either. */
+const NOT_ALLERGIC = /\b(?:(?:i am|i'm|im|we are|we're)\s+)?not (?:a )?(?:allergic to \w+|coeliac|celiac)\b/g;
 const PORTIONS = /\bfor\s+\d{1,2}\b|\b\d{1,2}\s*x\b|\bx\s*\d{1,2}\b/g;
 /** "2 dosa" is two of them. A number after a name belongs to a restaurant, as in "Dosa Point 32". */
 const COUNT = /^\s*\d{1,2}\s+(?=\p{L})/u;
@@ -66,8 +72,6 @@ const JAIN = /\bjain\b/g;
 const WITHOUT = /\b(?:no|without|bina)\s+(?:any\s+)?(tree nuts?|[a-z]+)|\b(tree nut|[a-z]+)[\s-]free\b/g;
 /** Jain dishes contain neither. */
 const NOT_IN_JAIN_FOOD = /^(?:onions?|garlic|pyaa?z|lahsun|lehsun)$/;
-/** Real allergens that restaurants here give no data on. They block, exactly as in `exclude_allergens`. */
-const UNLISTED_ALLERGENS = /^(?:sesame|til|mustard|sarson|celery|lupin|sulphites?|sulfites?|corn|maize|coconut|mushrooms?|kiwi)$/;
 const TOGETHER = /,|&|\+|\b(?:and|aur|with|plus)\b/;
 const SEPARATOR = /,|;|&|\+|\/|\b(?:and|or|aur|ya|with|plus)\b/;
 
@@ -76,7 +80,8 @@ export const words = (text: string) => text.toLowerCase().split(/[^\p{L}\p{M}\p{
 const stem = (word: string) => (word.length > 3 ? word.replace(/s$/, "") : word);
 
 export function parseQuery(query: string): ParsedQuery {
-  let text = plainText(query);
+  const stated = readAllergens(plainText(query));
+  let text = stated.rest;
   const take = (pattern: RegExp): RegExpMatchArray[] => {
     const found = [...text.matchAll(pattern)];
     text = text.replace(pattern, " ");
@@ -96,16 +101,17 @@ export function parseQuery(query: string): ParsedQuery {
   const cheap = take(CHEAP).length > 0;
   const fast = take(FAST).length > 0;
   take(PORTIONS);
+  take(NOT_ALLERGIC);
   const nonveg = take(NON_VEG).length > 0;
   const vegan = take(VEGAN).length > 0;
   const veg = take(VEG).length > 0 || vegan;
   let jain = take(JAIN).length > 0;
 
-  const exclude = new Set<string>(vegan ? ["dairy", "egg"] : []);
+  const exclude = new Set<string>([...stated.allergens, ...(vegan ? ["dairy", "egg"] : [])]);
   const uncheckable = new Set<string>();
   text = text.replace(WITHOUT, (phrase, after?: string, before?: string) => {
     const thing = (after ?? before)!;
-    const labels = parseAllergen(thing) ?? (UNLISTED_ALLERGENS.test(thing) ? [thing] : null);
+    const labels = parseAllergen(thing) ?? (isUnlistedAllergen(thing) ? [thing] : null);
     if (labels) labels.forEach((label) => exclude.add(label));
     else if (NOT_IN_JAIN_FOOD.test(thing)) jain = true;
     else if (FILLER.has(thing)) return phrase;
@@ -124,6 +130,7 @@ export function parseQuery(query: string): ParsedQuery {
     ...(nonveg ? { kind: "nonveg" as const } : veg && { kind: "veg" as const }),
     jain,
     exclude_allergens: [...exclude],
+    lasting_allergens: stated.lasting,
     uncheckable: [...uncheckable],
   };
 }

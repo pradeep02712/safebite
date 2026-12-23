@@ -84,8 +84,8 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport 
 - Refusals come back as tool errors starting with a code, such as `NOT_ALLOWED`, so an assistant can explain them.
 - `place_order` needs an unexpired id from `preview_order`. Above ₹2,000 or the user's budget it also needs
   `confirm_total` with the exact total.
-- Allergens sent to `search_restaurants` or `add_to_cart` apply until the order is placed, so an assistant that forgets one
-  cannot add an unsafe dish. Tastes such as onion cannot be checked: they are refused with that reason, but not remembered.
+- Allergens sent to `search_restaurants` or `add_to_cart`, also inside the search words ("rice, I'm allergic to peanuts"), apply
+  until the order is placed, so an assistant that forgets one cannot add an unsafe dish. Tastes such as onion cannot be checked: they are refused with that reason, but not remembered.
 - Common variants of argument names, such as `itemId` or `qty`, are accepted, and so are numbers sent as text. Unknown arguments
   are ignored and reported.
 - **Limit:** the server cannot see whether an outside assistant really asked its user before confirming. It
@@ -136,7 +136,7 @@ Every reply is in [evals/results](evals/results).
   The judge now fails that in our own cases. It also catches an order that differs from its preview, and ordering twice.
 - Thirteen harder cases (x15 to x27) and the stricter judge, which now also checks stated delivery times, were added after these runs. **They have not been run with Gemini yet.**
 - Both runs are also from before the December 23 changes to search, food rules and consent. Those are covered by tests, but **not yet
-  by a Gemini run**.
+  by a Gemini run**. The same goes for the shared allergy reader added later that day.
 - Both runs are from before group orders were added, which also added a section to Genie's instructions. A rerun after that
   stopped when the free tier's daily limit ran out: all 32 sample intents that got an answer passed, and the harder cases
   were not reached.
@@ -213,7 +213,10 @@ How it behaves:
 - **Search explains empty results.** It says whether a dish is not sold in the city, closed, unsafe for this user or
   outside the filters, and offers safe alternatives.
 - **Delivery estimate** = preparation time + travel at 25 km/h in a straight line. Travel starts from the area
-  chosen on the website, or from the city centre when none is chosen.
+  chosen on the website, or else from one of our 36 areas named in the written address. Otherwise it starts from the city centre, and the preview says so.
+- **A preview mentions a dish that breaks a limit from an earlier search,** such as "under 300". It does not refuse, because that
+  limit may have been about one search. The user's budget is enforced.
+- **MCP calls** are limited to 300 a minute per user. Browser tools on other sites may connect to `/mcp`, and only there.
 - **Closed restaurants** are those with `is_open: false`, as the dataset defines. `open_hours` is shown for information.
 - **Confirmation ids** last 10 minutes, belong to one user, and stop working if the cart, prices, address or dietary
   profile change. Sending one twice returns the same order.

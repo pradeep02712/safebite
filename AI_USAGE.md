@@ -25,6 +25,8 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 | Genie switched restaurants in a group order and deleted a friend's dish, against its instructions | Trying a group order with the real model | The cart code now refuses it |
 | A peanut allergy given only to the search tool was forgotten when a dish was added | Trying to break the live MCP server | Search now keeps allergens until the order is placed |
 | "Onion" sent as an allergen blocked every dish, with no way back for an assistant | The same check | Tastes are refused for one call and not remembered |
+| "Avoid peanuts, rice" in a search returned peanut dishes for a user with no saved allergy, although the chat understood it | Sending the same allergy in many wordings to the live server | Chat and search share one reader, tested with those wordings |
+| "No peanuts, paneer tikka" blocked all dairy | Testing that shared reader | After a comma, a dish name is read as the dish wanted |
 
 ## How to check the claims
 

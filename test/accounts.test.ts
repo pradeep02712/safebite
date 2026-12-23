@@ -46,7 +46,7 @@ describe.concurrent("sign up and log in", () => {
   it("creates an account with a protected session cookie", async () => {
     const { res, user, setCookie, cookie, email } = await signup();
     expect(res.status).toBe(201);
-    expect(user).toEqual({ id: expect.any(String), email, diet: "veg", allergens: ["peanut"], city: "Pune", address: PROFILE.address, location: null, budget: null });
+    expect(user).toEqual({ id: expect.any(String), email, diet: "veg", allergens: ["peanut"], city: "Pune", address: PROFILE.address, location: { lat: 18.531, lng: 73.847 }, budget: null });
     for (const flag of ["HttpOnly", "Secure", "SameSite=Lax"]) expect(setCookie).toContain(flag);
     expect(((await (await send("GET", "/profile", undefined, cookie)).json()) as any).user.id).toBe(user.id);
   });
@@ -169,8 +169,20 @@ describe.concurrent("profiles", () => {
   it("does not keep an old map position for a new address", async () => {
     const { cookie } = await signup({ ...PROFILE, location: { lat: 18.52, lng: 73.85 } });
     expect((await send("PATCH", "/profile", { city: "Mumbai" }, cookie)).status).toBe(400);
-    const res = await send("PATCH", "/profile", { city: "Mumbai", address: "5 Hill Road, Bandra" }, cookie);
+    const res = await send("PATCH", "/profile", { city: "Mumbai", address: "5 Sea View, Juhu" }, cookie);
     expect(((await res.json()) as any).user).toMatchObject({ city: "Mumbai", location: null });
+  });
+
+  it("finds a known area in the address, unless a position is sent", async () => {
+    const { user, cookie } = await signup({ ...PROFILE, city: "Bengaluru", address: "12 1st Block, near Koramangala, off HSR" });
+    expect(user.location).toEqual({ lat: 12.935, lng: 77.624 });
+    const move = async (change: object) => ((await (await send("PATCH", "/profile", change, cookie)).json()) as any).user.location;
+    expect(await move({ address: "4, M.G. Road" })).toBe(null);
+    expect(await move({ address: "4 MG-Road" })).toEqual({ lat: 12.975, lng: 77.606 });
+    expect(await move({ city: "Mumbai", address: "5 Hill Road, Bandra" })).toEqual({ lat: 19.06, lng: 72.836 });
+    // Only whole words count, and only areas of that city.
+    expect(await move({ city: "Pune", address: "Campus Lane, Koramangala" })).toBe(null);
+    expect(await move({ address: "Kothrud depot", location: { lat: 18.6, lng: 73.9 } })).toEqual({ lat: 18.6, lng: 73.9 });
   });
 });
 

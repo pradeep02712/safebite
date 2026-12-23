@@ -32,6 +32,7 @@ export const searchOutput = z.object({
     }),
   ),
   note: z.string().optional().describe("A part of the request these results do not cover. Tell the user."),
+  avoiding: z.array(z.string()).optional().describe("Allergens avoided in this search and for the cart."),
   no_match: z
     .object({
       reason: z.enum(["NOT_SOLD_IN_CITY", "CLOSED", "BLOCKED_BY_DIET_OR_ALLERGENS", "OUTSIDE_FILTERS"]),
@@ -96,6 +97,7 @@ export const previewOutput = z.object({
   cart: cartOutput,
   address: z.string(),
   confirm_total_because: z.array(z.string()),
+  notices: z.array(z.string()).optional().describe("Tell the user these before asking for a yes."),
   next_step: z.string(),
 }) satisfies z.ZodType<Preview>;
 

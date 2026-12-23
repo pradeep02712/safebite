@@ -209,6 +209,31 @@ export async function avoidForCart(pool: pg.Pool, userId: string, terms: string[
   if (terms.length > 0) await withCart(pool, userId, (db, shopper) => avoid(db, shopper, terms));
 }
 
+/** Limits on one dish and its delivery, from the words or filters of a search. */
+export interface SearchLimits {
+  max_price?: number;
+  max_eta_minutes?: number;
+}
+
+/** Remembers the limits of a search, because an assistant may forget them by the time it previews the order. */
+export async function rememberLimits(db: Db, userId: string, limits: SearchLimits): Promise<void> {
+  if (Object.keys(limits).length === 0) return;
+  await db.query(
+    "insert into carts (user_id, search_limits) values ($1, $2) on conflict (user_id) do update set search_limits = carts.search_limits || excluded.search_limits",
+    [userId, JSON.stringify(limits)],
+  );
+}
+
+/** What the cart breaks of those limits. Only a reminder: "under 300" may be about one search, or have been given up since. */
+export async function brokenLimits(db: Db, userId: string, cart: Cart): Promise<string[]> {
+  const { rows } = await db.query<{ search_limits: SearchLimits }>("select search_limits from carts where user_id = $1", [userId]);
+  const { max_price = Infinity, max_eta_minutes = Infinity } = rows[0]?.search_limits ?? {};
+  return [
+    ...cart.items.filter((i) => !i.for && i.unit_price > max_price).map((i) => `${i.name} costs ₹${i.unit_price}, but a search asked for ₹${max_price} or less.`),
+    ...(cart.eta_minutes !== null && cart.eta_minutes > max_eta_minutes ? [`Delivery takes about ${cart.eta_minutes} minutes, but a search asked for ${max_eta_minutes} or less.`] : []),
+  ];
+}
+
 /** Adds allergens to avoid for this cart. There is deliberately no way for an assistant to remove one. */
 async function avoid(db: pg.PoolClient, shopper: Shopper, terms: string[]): Promise<void> {
   const { known, unknown } = parseAllergens(terms);
@@ -238,4 +263,4 @@ export async function emptyCart(db: pg.PoolClient, userId: string): Promise<void
 export const forgetMention = (db: Db, userId: string, allergen: string) =>
   db.query("update carts set extra_allergens = array_remove(extra_allergens, $2) where user_id = $1", [userId, allergen]);
 
-const forgetMentions = (db: pg.PoolClient, userId: string) => db.query("update carts set extra_allergens = '{}' where user_id = $1", [userId]);
+const forgetMentions = (db: pg.PoolClient, userId: string) => db.query("update carts set extra_allergens = '{}', search_limits = '{}' where user_id = $1", [userId]);

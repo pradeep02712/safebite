@@ -1,4 +1,5 @@
 import pg from "pg";
+import { areaIn } from "./cities.ts";
 import { hashPassword, verifyPassword } from "./passwords.ts";
 import type { NewProfile, ProfileUpdate } from "./profile.ts";
 
@@ -23,11 +24,12 @@ export class EmailTakenError extends Error {}
 
 export async function createUser(db: pg.Pool, email: string, password: string, profile: NewProfile): Promise<User> {
   const passwordHash = await hashPassword(password);
+  const at = profile.location ?? areaIn(profile.city, profile.address);
   try {
     const { rows } = await db.query<UserRow>(
       `insert into users (email, password_hash, diet, allergens, city, address, lat, lng, budget)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning ${COLUMNS}`,
-      [email, passwordHash, profile.diet, profile.allergens, profile.city, profile.address, profile.location?.lat, profile.location?.lng, profile.budget],
+      [email, passwordHash, profile.diet, profile.allergens, profile.city, profile.address, at?.lat, at?.lng, profile.budget],
     );
     return toUser(rows[0]!);
   } catch (err) {
@@ -56,10 +58,13 @@ export async function getUser(db: pg.Pool, id: string): Promise<User | null> {
 export async function updateProfile(db: pg.Pool, id: string, change: ProfileUpdate): Promise<User | null> {
   const values: Record<string, unknown> = {};
   for (const key of ["diet", "allergens", "city", "address", "budget"] as const) if (change[key] !== undefined) values[key] = change[key];
-  // A saved map position belongs to the old address, so a new address clears it unless a new one is sent.
+  // A saved map position belongs to the old address, so a new address clears it unless a new one is sent
+  // or the address names an area we know.
   if (change.location !== undefined || change.address !== undefined) {
-    values.lat = change.location?.lat ?? null;
-    values.lng = change.location?.lng ?? null;
+    let at = change.location ?? null;
+    if (!at && change.address !== undefined) at = areaIn(change.city ?? (await getUser(db, id))?.city ?? "", change.address);
+    values.lat = at?.lat ?? null;
+    values.lng = at?.lng ?? null;
   }
   // Column names come only from the fixed list above, never from the request.
   const columns = Object.keys(values);

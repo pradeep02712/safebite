@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
 import { areaAt } from "../accounts/cities.ts";
-import { emptyCart, readCart, withCart, type Cart, type CartItem } from "./cart.ts";
+import { brokenLimits, emptyCart, readCart, withCart, type Cart, type CartItem } from "./cart.ts";
 import { CommerceError } from "./errors.ts";
 import { CANCELLABLE_STAGES, orderStatus, orderTimeline, type OrderStatus } from "./order-status.ts";
 import type { Db, Shopper } from "./shopper.ts";
@@ -18,6 +18,8 @@ export interface Preview {
   address: string;
   /** Why the total must be confirmed separately. Empty for an ordinary order. */
   confirm_total_because: string[];
+  /** Things the user should hear before agreeing. Absent when there are none. */
+  notices?: string[];
 }
 
 export interface Order {
@@ -87,12 +89,15 @@ export function previewOrder(
        values ($1, $2, $3, $4, now() + make_interval(mins => $5)) returning expires_at`,
       [id, userId, fingerprint(shopper, cart), cart.total, CONFIRMATION_MINUTES],
     );
+    const notices = await brokenLimits(db, userId, cart);
+    if (shopper.address !== null && !shopper.located) notices.push(`The area in this address is not one we know, so the delivery time is measured from the centre of ${shopper.city}.`);
     return {
       confirmation_id: id,
       expires_at: rows[0]!.expires_at.toISOString(),
       cart,
       address: deliveryAddress(shopper),
       confirm_total_because: reasonsToConfirmTotal(shopper, cart.total),
+      ...(notices.length > 0 && { notices }),
     };
   });
 }

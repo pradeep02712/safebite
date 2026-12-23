@@ -2,6 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { CITIES } from "../src/accounts/cities.ts";
 import { searchRestaurants, type SearchFilters } from "../src/commerce/catalogue.ts";
 import { loadShopper } from "../src/commerce/shopper.ts";
+import { DIETS } from "../src/safety/policy.ts";
+import { suggestionFor } from "../web/src/time-of-day.ts";
 import { createTestPool, insertUser } from "./test-db.ts";
 
 const pool = await createTestPool("search_words");
@@ -223,4 +225,19 @@ describe.concurrent("things to leave out", () => {
     expect(taste.restaurants.length).toBeGreaterThan(0);
     expect(taste.note).toContain("coriander");
   });
+});
+
+it("reads hours, and questions that name no food", async () => {
+  for (const query of ["dosa in half an hour", "dosa within 1 hour"]) {
+    const found = await search({}, { query });
+    expect(names(found).length, query).toBeGreaterThan(0);
+    for (const d of found.restaurants.flatMap((r) => r.top_dishes)) expect(d.eta_minutes).toBeLessThanOrEqual(query.includes("half") ? 30 : 60);
+  }
+  expect(names(await search({}, { query: "what do you recommend for lunch?" })).length).toBeGreaterThan(0);
+});
+
+it("has dishes for the suggestion at every hour, in every city and for every diet", async () => {
+  const suggestions = new Set(Array.from({ length: 24 }, (_, hour) => suggestionFor(hour)));
+  expect(suggestions.size).toBe(5);
+  for (const query of suggestions) for (const city of CITIES) for (const diet of DIETS) expect(names(await search({ city, diet }, { query })).length, `${query} ${city} ${diet}`).toBeGreaterThan(0);
 });

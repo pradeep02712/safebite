@@ -9,7 +9,7 @@ import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply
 import { isPlainYes, isUnclear } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
-import { carryLimits, impliedByDiet, readStated, type Limits } from "./stated.ts";
+import { carryLimits, impliedByDiet, readStated, type Limits } from "../safety/stated.ts";
 import { connectTools, type ToolReply, type TwiggyTools } from "./tools.ts";
 import * as wording from "./wording.ts";
 
@@ -105,6 +105,8 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
 
 const CHECKOUT = /^(?:please )?(?:order|review|check ?out|place|buy)(?: (?:my|the|this))?(?: (?:cart|order|it))?(?: (?:now|please))*[.!]?$/i;
 const GREETING = /^(?:hi+|hey+|hello|namaste|good (?:morning|afternoon|evening)|help)\b[\s\p{P}]*(?:genie)?[\s\p{P}]*$/iu;
+/** Needs the conversation so far, which a plain search does not have. */
+const EDIT = /^(?:(?:please|now|ok|actually|and) )*(?:make (?:it|that|them)|swap|replace|change|remove|delete|double|one more|another one|same again|(?:ek|do) aur)\b|\binstead\b/i;
 const ABOUT_AN_ORDER = /\b(?:cancel|track|status|refund|where(?: is|'s))\b/i;
 
 /**
@@ -118,6 +120,7 @@ export async function answerWithoutModel(deps: GenieDeps, userId: string, messag
     const turn = new TurnState(tools, message, emit, chat.turns.at(-1)?.user);
     if (CHECKOUT.test(message.trim())) await previewAgain(turn, chat.limits);
     else if (ABOUT_AN_ORDER.test(message)) turn.say(wording.basicOrderHelp(turn.hinglish));
+    else if (EDIT.test(message.trim())) turn.say(wording.basicEdit(turn.hinglish));
     else if (GREETING.test(message.trim()) || isPlainYes(message) || isUnclear(message)) turn.say(wording.basicAsk(turn.hinglish));
     else {
       const found = await turn.call("search_restaurants", { query: message.slice(0, MAX_QUERY), ...(chat.avoiding.length > 0 && { exclude_allergens: chat.avoiding }) });

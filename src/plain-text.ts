@@ -15,7 +15,7 @@ const FROM_DEVANAGARI = new Map(
   }).map(([hindi, latin]) => [hindi.normalize("NFC"), latin]),
 );
 
-/** One spelling for things people write in many ways: letter case, Hindi script, quote marks, and "1,500", "1.5k" or "2 thousand". */
+/** One spelling for things people write in many ways: letter case, Hindi script, quote marks, "1,500" or "1.5k", and "half an hour". */
 export function plainText(text: string): string {
   return text
     .normalize("NFC")
@@ -23,5 +23,9 @@ export function plainText(text: string): string {
     .replace(/[\p{Script=Devanagari}\p{M}]+/gu, (word) => FROM_DEVANAGARI.get(word) ?? word)
     .replace(/\u2019/g, "'")
     .replace(/(\d),(?=\d{3}\b)/g, "$1")
-    .replace(/\b(\d{1,2}(?:\.\d+)?)\s*(?:k|thousand|hazaa?r)\b/g, (_, n: string) => String(Math.round(Number(n) * 1000)));
+    .replace(/\b(\d{1,2}(?:\.\d+)?)\s*(?:k|thousand|hazaa?r)\b/g, (_, n: string) => String(Math.round(Number(n) * 1000)))
+    .replace(/\b(?:an|one|1) hour and a half\b/g, "90 minutes")
+    .replace(/\b(?:half an hour|half hour|aadh[ae] ghant[ae])\b/g, "30 minutes")
+    .replace(/\b(?:an|one|ek) (?:hour|ghant[ae])\b/g, "60 minutes")
+    .replace(/(?<![\d.])(\d(?:\.\d+)?)\s*(?:hours?|hrs?|ghant[ae])\b/g, (_, n: string) => `${Math.round(Number(n) * 60)} minutes`);
 }

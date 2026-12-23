@@ -2,7 +2,7 @@ import type pg from "pg";
 import { readCart } from "../commerce/cart.ts";
 import { listOrders } from "../commerce/orders.ts";
 import { loadShopper } from "../commerce/shopper.ts";
-import type { Limits } from "./stated.ts";
+import type { Limits } from "../safety/stated.ts";
 
 const RULES = `You are Genie, the food ordering assistant of SafeBite. You order from Twiggy with your tools.
 

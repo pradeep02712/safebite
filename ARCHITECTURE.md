@@ -45,7 +45,7 @@ consent to an old order. The cost is that some genuine but wordy agreements need
 Ordering spends money, so it always asks. Above ₹2,000, or above the user's usual budget, it asks twice, the second
 time with the exact total. It asks a clarifying question only when a request names no dish, cuisine, taste or limit.
 
-**The user's own words are read by code as well.** If someone writes "no peanuts, under 300", `src/genie/stated.ts`
+**The user's own words are read by code as well.** If someone writes "no peanuts, under 300", `src/safety/stated.ts`
 extracts both. The allergen is added to every later search and cart change, and the limit to every later preview, even if the
 model forgets them. The model can add restrictions but has no way to remove one. A limit ends when the user gives a new one,
 says something like "any price", or orders. A plain "yes" after a preview was refused for its total lifts that limit too,
@@ -72,6 +72,13 @@ wording such as "I don't want paneer" is a taste, so it is left to the model: tr
 peanut dish, because only `add_to_cart` kept allergens. Now both do. The opposite also happened: "onion" sent as an allergen
 blocked every dish, and an assistant had no way to undo it. Common tastes (`isTaste` in `src/safety/allergens.ts`) are now refused
 for that one call only. The cost is that `search_restaurants` is no longer marked read-only, so some clients may ask before running it.
+
+**One reader for allergies.** The chat understood "I'm allergic to peanuts", but search had a weaker reader of its own and took
+"allergic" for a dish, so its results included peanut dishes. Both now use `readAllergens` in `src/safety/stated.ts`, which also returns
+the text without those words, so that only food is searched for.
+
+**`/mcp` accepts browsers on any site, `/api` does not.** `/api` uses cookies, which a browser adds by itself, so other sites are
+refused. `/mcp` only reads a token that the caller must already know.
 
 **Restaurant descriptions are not imported.** Eight of them contain instructions aimed at assistants. No feature
 needs descriptions, so leaving them out is safer than trying to filter them. The prompt also says tool results are data.
@@ -111,5 +118,5 @@ one-message-at-a-time rule are rows in Postgres, counted in one statement that p
 - The host sees friends' allergies, and the join page says so. Friends see how many dishes are hidden, but not whose allergy hid them.
 - Vercel ends a request after 5 minutes. Order tracking reconnects by itself, and Genie stops long before that.
 - Delivery time is preparation plus straight-line travel at 25 km/h, measured from the approximate centre of the chosen
-  area, or of the city when none is chosen. The written address is not looked up on a map.
+  area, else of a known area named in the written address, else of the city. The address is not looked up on a map.
 - The chat remembers 30 turns and sends the last 10 to the model.

@@ -13,16 +13,28 @@ import { DIETS } from "./safety/policy.ts";
 
 const LIFETIME_DAYS = 2;
 
-const profileSchema = z.object({
+/** Other names for the four diets. */
+const DIET_NAMES: Record<string, (typeof DIETS)[number]> = { vegetarian: "veg", vegan: "veg", nonvegetarian: "nonveg", eggitarian: "eggetarian" };
+const dietKey = (d: string) => d.trim().toLowerCase().replace(/[\s_-]/g, "");
+
+/** Forgives what forms and scripts often send: a list as text, null for an empty list, and "vegan", which also rules out dairy. */
+function readForm(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null) return raw;
+  const form = raw as Record<string, unknown>;
+  const allergens = form.allergens === null || form.allergens === undefined ? [] : typeof form.allergens === "string" ? form.allergens.split(",") : form.allergens;
+  const vegan = typeof form.diet === "string" && dietKey(form.diet) === "vegan";
+  return { ...form, allergens: vegan && Array.isArray(allergens) ? [...allergens, "dairy"] : allergens };
+}
+
+const profileSchema = z.preprocess(readForm, z.object({
   diet: z
     .string()
-    .transform((d) => d.trim().toLowerCase().replace(/[\s_-]/g, ""))
+    .transform((d) => (Object.hasOwn(DIET_NAMES, dietKey(d)) ? DIET_NAMES[dietKey(d)] : dietKey(d)))
     .pipe(z.enum(DIETS)),
   // Allergens we cannot check are kept, not refused: the safety rules then block every dish.
   allergens: z
     .array(z.string().max(40))
-    .max(20)
-    .default([])
+    .max(21)
     .transform((terms) => {
       const { known, unknown } = parseAllergens(terms);
       return [...known, ...unknown];
@@ -35,8 +47,8 @@ const profileSchema = z.object({
   }),
   /** Sent by the website only. Without it, delivery is to the city centre. */
   area: z.string().max(40).nullish(),
-  budget: z.number().positive().max(1_000_000).transform(Math.ceil).nullish(),
-});
+  budget: z.preprocess((v) => (typeof v === "string" && /^\s*\d+(?:\.\d+)?\s*$/.test(v) ? Number(v) : v), z.number().positive().max(1_000_000).transform(Math.ceil).nullish()),
+}));
 
 /**
  * Trial users: the evaluation contract, where a profile returns a bearer token, and "Try it now" on

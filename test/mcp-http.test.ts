@@ -130,6 +130,17 @@ describe("raw HTTP", () => {
     expect(broken.status).toBe(400);
   });
 
+  it("lets browser tools on other sites connect, but never without a token", async () => {
+    const Origin = "https://inspector.example";
+    const preflight = await fetch(url, { method: "OPTIONS", headers: { Origin, "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization,mcp-protocol-version" } });
+    expect([preflight.status, preflight.headers.get("access-control-allow-origin"), preflight.headers.get("access-control-allow-headers")]).toEqual([204, "*", "authorization,mcp-protocol-version"]);
+    expect(preflight.headers.get("access-control-allow-credentials")).toBe(null);
+    const refused = await fetch(url, { method: "POST", body: "{}", headers: { Origin } });
+    expect([refused.status, refused.headers.get("access-control-allow-origin")]).toEqual([401, "*"]);
+    const list = (token: string) => fetch(url, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }), headers: { Origin, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" } });
+    expect((await list("user-a")).status).toBe(200);
+  });
+
   it("served both protocol generations in this run", () => {
     expect([...eras].sort()).toEqual(["legacy", "modern"]);
   });
