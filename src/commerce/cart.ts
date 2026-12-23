@@ -76,7 +76,7 @@ type CartRow = DishFacts & {
 };
 
 /** "No meat" and "I'm Jain" are about what the user eats, not about what is safe near them, so they do not bind their friends. */
-const allergensOnly = (avoided: string[]) => avoided.filter((a) => !isDietRule(a));
+export const allergensOnly = (avoided: string[]) => avoided.filter((a) => !isDietRule(a));
 
 export async function readCart(db: Db, shopper: Shopper): Promise<Cart> {
   const { rows } = await db.query<CartRow>(

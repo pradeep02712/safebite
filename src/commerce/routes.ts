@@ -7,7 +7,8 @@ import { requireSession, requireUser, type UserEnv } from "../accounts/session.t
 import { AttemptLimiter } from "../attempt-limiter.ts";
 import { fail, parseInput, readBody } from "../http.ts";
 import { changeCart, clearCart, viewCart } from "./cart.ts";
-import { getMenu, searchRestaurants } from "./catalogue.ts";
+import { getMenu } from "./catalogue.ts";
+import { searchAndRemember } from "./remembered-search.ts";
 import { CommerceError, type CommerceErrorCode } from "./errors.ts";
 import { cancelOrder, listOrders, placeOrder, previewOrder, trackOrder, usualOrders } from "./orders.ts";
 import { cartChangeSchema, placeOrderSchema, previewSchema, searchSchema } from "./schemas.ts";
@@ -34,8 +35,9 @@ const searchQuery = z
     max_spice: number,
     exclude_allergens: z.string().transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean)).optional(),
     limit: number,
+    city: z.string().max(40).optional(),
   })
-  .pipe(searchSchema);
+  .pipe(searchSchema.extend({ city: z.string().max(40).optional() }));
 
 export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number; apiPerMinute?: number } = {}): Hono<UserEnv> {
   const app = new Hono<UserEnv>();
@@ -55,9 +57,8 @@ export function commerceRoutes(db: pg.Pool, options: { stageSeconds?: number; ap
   app.get("/restaurants", user, async (c) => {
     const input = parseInput(c, searchQuery, c.req.query());
     if ("response" in input) return input.response;
-    const { exclude_allergens = [], ...filters } = input.data;
-    const shopper = await loadShopper(db, c.get("userId"));
-    return c.json(await searchRestaurants(db, { ...shopper, allergens: [...shopper.allergens, ...exclude_allergens] }, filters));
+    // The same search as the MCP tool, so allergies and limits named here also bind the cart.
+    return c.json(await searchAndRemember(db, c.get("userId"), input.data));
   });
 
   app.get("/restaurants/:id/menu", user, async (c) => c.json(await getMenu(db, await loadShopper(db, c.get("userId")), c.req.param("id"))));

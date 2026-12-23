@@ -1,15 +1,15 @@
 import { McpServer, type CallToolResult, type McpServerFactory } from "@modelcontextprotocol/server";
 import type pg from "pg";
 import { z } from "zod";
-import { CITIES, parseCity } from "../accounts/cities.ts";
-import { avoidForCart, changeCart, rememberLimits, viewCart } from "../commerce/cart.ts";
-import { getMenu, searchRestaurants } from "../commerce/catalogue.ts";
+import { CITIES } from "../accounts/cities.ts";
+import { changeCart, viewCart } from "../commerce/cart.ts";
+import { getMenu } from "../commerce/catalogue.ts";
 import { CommerceError } from "../commerce/errors.ts";
-import { parseQuery } from "../commerce/query.ts";
+import { searchAndRemember } from "../commerce/remembered-search.ts";
 import { cancelOrder, placeOrder, previewOrder, trackOrder } from "../commerce/orders.ts";
 import { cartChangeSchema, placeOrderSchema, previewSchema, searchSchema } from "../commerce/schemas.ts";
-import { inCity, loadShopper } from "../commerce/shopper.ts";
-import { isTaste, isUnlistedAllergen, parseAllergen } from "../safety/allergens.ts";
+import { loadShopper } from "../commerce/shopper.ts";
+import { acceptingNull } from "./nullable.ts";
 import { cartOutput, menuOutput, orderOutput, previewOutput, searchOutput } from "./outputs.ts";
 
 const INSTRUCTIONS = `Twiggy delivers food in ${CITIES.join(", ")}.
@@ -18,8 +18,23 @@ The user's diet and allergens are enforced by the server. If something is refuse
 Pass on allergens the user asks to avoid in exclude_allergens, even if they are not in the profile. They apply until the cart is ordered.
 Put only food in query. Allergies belong in exclude_allergens.
 Tastes such as "no onion" cannot be checked. Leave them out of exclude_allergens and tell the user.
-Ask one short question when the request names no dish, cuisine or preference, or refers to something that is not in the cart.
+When the user asks to order and names a dish, cuisine, meal, diet, taste or limit ("a light Jain lunch", "a dessert under 150"), act at once:
+search, add the best match to the cart, call preview_order, then show the preview and ask for a yes. Do not stop at a list of options.
+A diet or allergy on its own ("jain food", "something gluten free") is enough to search: the search applies it and finds what fits.
+If the user asks for something they must not have, still call search_restaurants: its no_match lists real, safe alternatives. Offer one or two of those, never dishes you made up.
+Ask one short question only when the request names nothing to search for ("something nice"), or refers to something that is not in the cart.
+Name only dishes, prices and times that a tool returned. Never invent one.
 Never say an order is placed unless place_order returned an order_id.`;
+
+/**
+ * What the server already knows about this user, so an assistant neither asks for it nor guesses. Read when the
+ * assistant connects. The rules themselves are enforced by the tools, whatever the assistant does with this.
+ */
+async function aboutUser(pool: pg.Pool, userId: string): Promise<string> {
+  const { city, diet, allergens, budget } = await loadShopper(pool, userId);
+  return `This user's profile is already on file, so never ask for it: delivery city ${city}; ${diet} diet; avoids ${allergens.join(", ") || "no allergens"}; usual budget ${budget === null ? "not set" : `₹${budget}`}.
+Searches use the city, diet and allergens automatically. Act on a request that names a dish, cuisine, taste or limit without asking where they are.`;
+}
 
 /** Accepts unknown arguments so a call still works, then tells the caller they had no effect. */
 const lenient = <S extends z.ZodRawShape>(schema: z.ZodObject<S>) => z.looseObject(schema.shape);
@@ -43,10 +58,10 @@ async function respond(shape: Record<string, unknown>, args: object, work: () =>
 
 /** Builds a server bound to one authenticated user. No tool takes a user id, so none can act for another user. */
 export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } = {}): McpServerFactory {
-  return ({ authInfo }) => {
+  return async ({ authInfo }) => {
     if (!authInfo) throw new Error("The MCP endpoint must authenticate before creating a server.");
     const userId = authInfo.clientId;
-    const server = new McpServer({ name: "twiggy", title: "Twiggy", version: "1.0.0" }, { instructions: INSTRUCTIONS });
+    const server = new McpServer({ name: "twiggy", title: "Twiggy", version: "1.0.0" }, { instructions: `${INSTRUCTIONS}\n\n${await aboutUser(pool, userId)}` });
 
     const searchInput = lenient(
       searchSchema.extend({ city: z.string().max(40).optional().describe(`Only to browse a city other than the user's own. One of: ${CITIES.join(", ")}.`) }),
@@ -57,34 +72,13 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
         title: "Search restaurants and dishes",
         description:
           "Find open restaurants and the best matching dishes for this user. Only dishes that fit their diet and allergens are returned, with price and delivery time, so get_menu is rarely needed. When nothing matches, no_match says why and lists safe alternatives; offer those to the user and never substitute silently. Allergens in exclude_allergens or in the query also apply to the cart until it is ordered, so send only what the user asked to avoid.",
-        inputSchema: searchInput,
+        inputSchema: acceptingNull(searchInput),
         outputSchema: searchOutput,
         // Not read-only, because it remembers allergens.
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
       },
       (args) =>
-        respond(searchInput.shape, args, async () => {
-          const { exclude_allergens = [], city: cityName, ...filters } = args;
-          // An assistant may name an allergy or a limit here and forget it later. Words that are not known allergens
-          // count for this search only, because an assistant could not undo them and they would block every dish.
-          const said = parseQuery(filters.query ?? "");
-          await avoidForCart(pool, userId, [...exclude_allergens.filter((term) => parseAllergen(term) ?? isUnlistedAllergen(term)), ...said.lasting_allergens]);
-          const max_price = Math.min(filters.max_price ?? Infinity, said.max_price ?? Infinity);
-          const max_eta_minutes = Math.min(filters.max_eta_minutes ?? Infinity, said.max_eta_minutes ?? Infinity);
-          await rememberLimits(pool, userId, { ...(max_price < Infinity && { max_price }), ...(max_eta_minutes < Infinity && { max_eta_minutes }) });
-          let shopper = await loadShopper(pool, userId);
-          if (cityName !== undefined) {
-            const city = parseCity(cityName);
-            if (!city) throw new CommerceError("NOT_FOUND", `Twiggy does not deliver in ${cityName}. Cities: ${CITIES.join(", ")}.`);
-            shopper = await inCity(pool, shopper, city);
-          }
-          // "Onion" is read as in "paneer without onion", which finds Jain dishes. As an allergen it would block everything.
-          const tastes = exclude_allergens.filter(isTaste).map((term) => ` no ${term.trim().split(/[\s_-]+/).at(-1)}`);
-          const query = `${filters.query ?? ""}${tastes.join("")}`.trim();
-          const allergens = [...shopper.allergens, ...exclude_allergens.filter((term) => !isTaste(term))];
-          const result = await searchRestaurants(pool, { ...shopper, allergens }, { ...filters, ...(query && { query }) });
-          return { ...result, ...(allergens.length > 0 && { avoiding: [...new Set(allergens)] }) };
-        }),
+        respond(searchInput.shape, args, () => searchAndRemember(pool, userId, args)),
     );
 
     const menuInput = z.looseObject({ restaurant_id: z.string().max(20).describe("Restaurant id such as 'R001'.") });
@@ -93,7 +87,7 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
       {
         title: "Get a restaurant's menu",
         description: "List every dish at one restaurant. Dishes this user must not have are marked allowed: false with the reason, and cannot be added to the cart.",
-        inputSchema: menuInput,
+        inputSchema: acceptingNull(menuInput),
         outputSchema: menuOutput,
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
@@ -109,7 +103,7 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
         title: "Add or change a cart item",
         description:
           "Add a dish, change its quantity or remove it. For 'make it two' use mode 'set' with quantity 2. To remove a dish use mode 'set' with quantity 0. To swap a dish, remove it and add the new one. Refuses dishes that break the user's diet or allergens. Nothing is ordered until place_order.",
-        inputSchema: addInput,
+        inputSchema: acceptingNull(addInput),
         outputSchema: cartOutput,
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
@@ -121,7 +115,7 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
       {
         title: "View the cart",
         description: "Show the cart, its total and delivery time, the allergens being avoided, and any issue that would block ordering.",
-        inputSchema: z.looseObject({}),
+        inputSchema: acceptingNull(z.looseObject({})),
         outputSchema: cartOutput,
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
@@ -135,7 +129,7 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
         title: "Preview the order",
         description:
           "Check the whole cart and get the confirmation_id that place_order needs. This does not order anything. Show the user the dishes, total, address and delivery time, then wait for a clear yes. Pass any limit they gave on the total or the delivery time.",
-        inputSchema: previewInput,
+        inputSchema: acceptingNull(previewInput),
         outputSchema: previewOutput,
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       },
@@ -157,7 +151,7 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
         title: "Place the order",
         description:
           "Place the previewed order. Call only after the user has seen the preview and clearly said yes. Needs the confirmation_id from preview_order, which expires after 10 minutes and stops working if the cart changes. Repeating a call returns the same order.",
-        inputSchema: placeInput,
+        inputSchema: acceptingNull(placeInput),
         outputSchema: orderOutput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       },
@@ -170,7 +164,7 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
       {
         title: "Track an order",
         description: "Get an order's current status: PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED or CANCELLED.",
-        inputSchema: trackInput,
+        inputSchema: acceptingNull(trackInput),
         outputSchema: orderOutput,
         annotations: { readOnlyHint: true, openWorldHint: false },
       },
@@ -183,7 +177,7 @@ export function twiggyServer(pool: pg.Pool, options: { stageSeconds?: number } =
       {
         title: "Cancel an order",
         description: "Cancel an order at the user's request. Works only while its status is PLACED or ACCEPTED.",
-        inputSchema: cancelInput,
+        inputSchema: acceptingNull(cancelInput),
         outputSchema: orderOutput,
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       },

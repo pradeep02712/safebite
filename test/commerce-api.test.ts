@@ -30,6 +30,18 @@ async function client(profile?: Parameters<typeof insertUser>[1]) {
 }
 
 describe("commerce API", () => {
+  it("remembers allergies and price limits named in a search, as the MCP tool does", async () => {
+    const call = await client({ diet: "veg" });
+    await call("GET", "/restaurants?query=paneer%20under%20300&exclude_allergens=dairy");
+    // D0151 is Rasmalai, with dairy.
+    const refused = await call("POST", "/cart/items", { dish_id: "D0151" });
+    expect([refused.status, refused.json.error]).toEqual([409, "NOT_ALLOWED"]);
+    expect((await call("GET", "/cart")).json.avoiding).toContain("dairy");
+    // D0001 costs ₹343, above the ₹300 from the search, so the total must be agreed.
+    await call("POST", "/cart/items", { dish_id: "D0001" });
+    expect((await call("POST", "/orders/preview", {})).json.confirm_total_because.join(" ")).toContain("₹300");
+  });
+
   it("takes an order from search to cancellation", async () => {
     const call = await client({ diet: "veg", allergens: ["peanut"] });
     const search = await call("GET", "/restaurants?query=dosa&max_price=400&min_spice=2&veg_only=true");
@@ -37,7 +49,9 @@ describe("commerce API", () => {
     expect((await call("POST", "/cart/items", { dish_id: dish.dish_id })).json.items[0].quantity).toBe(1);
     expect((await call("POST", "/cart/items", { dish_id: dish.dish_id, quantity: 2, mode: "set" })).json.total).toBe(dish.price * 2);
     const preview = await call("POST", "/orders/preview", {});
-    const order = await call("POST", "/orders", { confirmation_id: preview.json.confirmation_id });
+    // Two dishes cost more than the ₹400 the search allowed, so the exact total must be agreed.
+    expect((await call("POST", "/orders", { confirmation_id: preview.json.confirmation_id })).json.error).toBe("TOTAL_NOT_CONFIRMED");
+    const order = await call("POST", "/orders", { confirmation_id: preview.json.confirmation_id, confirm_total: dish.price * 2 });
     expect([order.status, order.json.status, order.json.total]).toEqual([201, "PLACED", dish.price * 2]);
     expect((await call("GET", `/orders/${order.json.order_id}`)).json.status).toBe("PLACED");
     expect((await call("POST", `/orders/${order.json.order_id}/cancel`)).json.status).toBe("CANCELLED");

@@ -27,7 +27,7 @@ flowchart LR
 | `src/genie` | The agent loop, consent, stated limits, chat history, streaming |
 | `src/accounts` | Accounts, profiles, sessions and tokens |
 | `web` | React app |
-| `evals` | Cases, an independent judge and the runner |
+| `evals` | Cases, an independent judge, and two runners: Genie, and a plain assistant over MCP |
 
 ## Decisions
 
@@ -118,6 +118,17 @@ another company can be added with a key. A model change cannot weaken safety, be
 
 **Genie uses our own MCP server.** It gets the same tools, schemas and refusals as an outside assistant, so there is one
 set of rules to test. The calls stay inside the process, which avoids a network trip.
+
+**The MCP server is evaluated without Genie.** Genie adds rules of its own in code: it reads "yes" itself, carries allergies and
+limits between messages and never shows `place_order` to the model. An outside assistant has none of that, so
+`npm run evals:mcp` gives a plain assistant only the server's instructions and tools, over HTTP with a token from
+`/api/eval/token`, and scores it with the same judge. Its numbers measure what the server alone guarantees.
+
+**Each MCP connection is told who its user is.** The server's instructions include the user's city, diet, allergens and budget, and say
+not to ask for them. A plain assistant in our MCP eval asked "Which city?" before this. The tools enforce the rules either way.
+
+**Null means left out.** Some models write `null` for an optional argument, and some services check tool calls against the published schema
+and refuse them. The schemas therefore allow `null` for optional arguments, and `src/mcp/nullable.ts` removes it before validation, so tool code never sees it.
 
 **Order status is computed from the clock.** Each stage lasts 30 seconds and status is worked out from `placed_at`. There
 is no background job, so a restart cannot lose or freeze an order. Live tracking pushes changes over server-sent events.

@@ -55,5 +55,24 @@ export function modelFromEnv(env: NodeJS.ProcessEnv): LanguageModel | undefined 
 function otherCompany(env: NodeJS.ProcessEnv): Model | undefined {
   if (!env.FALLBACK_API_KEY) return undefined;
   const service = createOpenAICompatible({ name: "fallback", apiKey: env.FALLBACK_API_KEY, baseURL: env.FALLBACK_BASE_URL || "https://api.groq.com/openai/v1", includeUsage: true });
-  return service(env.FALLBACK_MODEL || "openai/gpt-oss-120b");
+  return withoutPastReasoning(service(env.FALLBACK_MODEL || "openai/gpt-oss-120b"));
+}
+
+/**
+ * Leaves the model's earlier reasoning out of the messages sent back to it. Groq refuses an assistant message that
+ * carries it ("property 'reasoning_content' is unsupported"), so without this every turn that used a tool failed.
+ * The reasoning was the model's own scratch work, so the next step loses nothing it needs.
+ */
+export function withoutPastReasoning(model: Model): Model {
+  return wrapLanguageModel({
+    model,
+    middleware: {
+      transformParams: async ({ params }) => ({
+        ...params,
+        prompt: params.prompt.map((message) =>
+          message.role === "assistant" ? { ...message, content: message.content.filter((part) => part.type !== "reasoning") } : message,
+        ),
+      }),
+    },
+  });
 }

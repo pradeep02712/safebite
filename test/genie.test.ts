@@ -7,6 +7,7 @@ import { buildApp } from "../src/build-app.ts";
 import { changeCart, viewCart } from "../src/commerce/cart.ts";
 import { cancelOrder, listOrders, placeOrder, previewOrder, usualOrders } from "../src/commerce/orders.ts";
 import { runTurn, type GenieEvent } from "../src/genie/agent.ts";
+import { nullableOptionals } from "../src/mcp/nullable.ts";
 import { loadChat } from "../src/genie/chat-store.ts";
 import { modelFromEnv, withBackup } from "../src/genie/model.ts";
 import { genieRoutes } from "../src/genie/routes.ts";
@@ -181,6 +182,28 @@ describe("a model that misbehaves", () => {
     const reply = await p.say("hello", scriptedModel(...(looping as Parameters<typeof scriptedModel>)));
     expect(reply.tools).toHaveLength(8);
     expect(reply.text).toContain("could not finish");
+  });
+
+  it("accepts null for an argument the model leaves out, as gpt-oss sends it", async () => {
+    const p = await person();
+    const model = scriptedModel({ call: [["add_to_cart", { dish_id: "D0001", quantity: 1, exclude_allergens: null }], ["preview_order", { max_total: null, max_eta_minutes: null }]] });
+    const reply = await p.say("a dosa please", model);
+    expect(reply.tools.map((t) => [t.name, t.ok])).toEqual([["add_to_cart", true], ["preview_order", true]]);
+    expect(reply.preview?.cart.total).toBe(343);
+    expect(nullableOptionals({ type: "object", properties: { a: { type: "string" }, b: { type: "number" } }, required: ["a"] })).toEqual({
+      type: "object",
+      properties: { a: { type: "string" }, b: { type: ["number", "null"] } },
+      required: ["a"],
+    });
+  });
+
+  it("shows what it found when the model searches and then says nothing", async () => {
+    const p = await person({ diet: "veg" });
+    const reply = await p.say("a masala dosa", scriptedModel({ call: [["search_restaurants", { query: "masala dosa" }]] }, {}));
+    expect(reply.text).toContain("Press Add");
+    expect(reply.text).not.toContain("could not finish");
+    expect(reply.tools[0]!.dishes!.length).toBeGreaterThan(0);
+    expect(await p.orders()).toHaveLength(0);
   });
 });
 

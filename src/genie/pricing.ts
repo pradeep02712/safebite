@@ -2,6 +2,9 @@
 function rates(model: string, at: Date): { input: number; output: number } | null {
   if (model === "gemini-3.8-flash") return at < new Date("2027-01-01T00:00:00Z") ? { input: 0.75, output: 3.75 } : { input: 1.5, output: 7.5 };
   if (model === "gemini-3.5-flash-lite") return { input: 0.3, output: 2.5 };
+  // The backup from another company, from console.groq.com/docs/models (23 December 2026).
+  if (model === "openai/gpt-oss-120b") return { input: 0.33, output: 0.71 };
+  if (model === "openai/gpt-oss-20b") return { input: 0.17, output: 0.36 };
   return null;
 }
 

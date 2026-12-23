@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import type pg from "pg";
-import { changeCart, readCart, withCart, type CartItem } from "../commerce/cart.ts";
+import { allergensOnly, changeCart, readCart, withCart, type CartItem } from "../commerce/cart.ts";
 import { getMenu, searchRestaurants } from "../commerce/catalogue.ts";
 import { CommerceError } from "../commerce/errors.ts";
 import type { OrderStatus } from "../commerce/order-status.ts";
@@ -133,8 +133,10 @@ export async function viewGroup(pool: pg.Pool, code: string, token: string | und
 export async function dishesFor(pool: pg.Pool, code: string, token: string | undefined, query: string): Promise<{ dishes: GroupDish[]; hidden: number }> {
   const { host_id } = await findGroup(pool, code);
   const { diet } = await requireFriend(pool, code, token);
-  const shopper = await loadShopper(pool, host_id);
-  const { restaurant } = await readCart(pool, shopper);
+  const host = await loadShopper(pool, host_id);
+  const { restaurant } = await readCart(pool, host);
+  // The same rules as adding the dish: this friend's diet and everyone's allergens, but not the host's own "no meat".
+  const shopper = { ...host, allergens: allergensOnly(host.allergens) };
   if (!restaurant) {
     const found = await searchRestaurants(pool, { ...shopper, diet }, { limit: 8, ...(query && { query }) });
     return { dishes: found.restaurants.flatMap((r) => r.top_dishes.map((d) => ({ ...pick(d), restaurant: r.name }))), hidden: 0 };

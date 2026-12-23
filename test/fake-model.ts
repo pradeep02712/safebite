@@ -1,7 +1,9 @@
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 
-type Step = { say?: string; call?: [name: string, args: Record<string, unknown>][] } | Error;
+type Fixed = { say?: string; call?: [name: string, args: Record<string, unknown>][] } | Error;
+/** A step may read the conversation so far, for example to copy an id that a tool returned. */
+type Step = Fixed | ((conversation: string) => Fixed);
 
 /** A model that follows a script, one step per request. Lets tests make Genie's model behave badly on purpose. */
 export function scriptedModel(...steps: Step[]) {
@@ -9,9 +11,10 @@ export function scriptedModel(...steps: Step[]) {
   let id = 0;
   return new MockLanguageModelV4({
     modelId: "gemini-3.5-flash-lite",
-    doStream: async () => {
-      const step = steps[next++];
-      if (!step) throw new Error("The script has no more steps.");
+    doStream: async ({ prompt }) => {
+      const planned = steps[next++];
+      if (!planned) throw new Error("The script has no more steps.");
+      const step = typeof planned === "function" ? planned(JSON.stringify(prompt)) : planned;
       if (step instanceof Error) throw step;
       const calls = step.call ?? [];
       return {

@@ -51,6 +51,15 @@ async function join(code: string, name: string, diet = "nonveg", allergens: stri
 }
 
 describe("food rules in a group", () => {
+  it("offers a friend every dish they may add, even when the host eats no meat", async () => {
+    const { id, call, code } = await host();
+    await pool.query("update users set allergens = '{meat}' where id = $1", [id]);
+    expect((await call("POST", "/cart/items", { dish_id: "T-VEG" })).status).toBe(200);
+    const friend = await join(code, "Meatlover");
+    expect((await friend.call("GET", "/dishes?query=Chicken")).json.dishes.map((d: { dish_id: string }) => d.dish_id)).toContain("T-CHICKEN");
+    expect((await friend.add("T-CHICKEN")).status).toBe(200);
+  });
+
   it("knows which diet everyone can eat", () => {
     expect(strictestDiet(["nonveg", "veg", "eggetarian"])).toBe("veg");
     expect(strictestDiet(["veg", "jain"])).toBe("jain");

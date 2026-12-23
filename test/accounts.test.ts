@@ -233,3 +233,16 @@ describe.concurrent("user separation", () => {
     expect(await requestToken(headers)).toBe(201);
   });
 });
+
+describe("token clean-up", () => {
+  it("removes a user's expired tokens when a new one is issued", async () => {
+    const { issueToken } = await import("../src/accounts/tokens.ts");
+    const { rows } = await pool.query("insert into users (diet, city) values ('veg', 'Bengaluru') returning id");
+    const id = rows[0].id;
+    await pool.query("insert into tokens (hash, user_id, kind, expires_at) values ('old-token', $1, 'session', now() - interval '1 day')", [id]);
+    await issueToken(pool, id, "session");
+    const left = await pool.query("select hash from tokens where user_id = $1", [id]);
+    expect(left.rows.map((r) => r.hash)).not.toContain("old-token");
+    expect(left.rowCount).toBe(1);
+  });
+});

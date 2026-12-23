@@ -30,6 +30,18 @@ describe("tool contract", () => {
       preview_order: [], place_order: ["confirmation_id"], track_order: [], cancel_order: ["order_id"],
     });
     expect(tools.find((t) => t.name === "place_order")!.annotations).toMatchObject({ destructiveHint: true, idempotentHint: true });
+    // Some models write null for an argument they leave out, and some services refuse that unless the schema allows it.
+    const preview = tools.find((t) => t.name === "preview_order")!.inputSchema.properties as Record<string, { type: unknown }>;
+    expect(preview.max_total!.type).toEqual(["number", "null"]);
+    const place = tools.find((t) => t.name === "place_order")!.inputSchema.properties as Record<string, { type: unknown }>;
+    expect(place.confirmation_id!.type).toBe("string");
+  });
+
+  it("tells each assistant what is already known about its user, so it does not ask", async () => {
+    const { client } = await as({ diet: "jain", allergens: ["gluten"], city: "Pune", budget: 450 });
+    const text = client.getInstructions() ?? "";
+    expect(text).toContain("never ask");
+    for (const fact of ["Pune", "jain", "gluten", "₹450"]) expect(text).toContain(fact);
   });
 
   it("completes an order from search to cancellation", async () => {

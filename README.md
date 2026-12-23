@@ -110,15 +110,51 @@ checks dishes against the original data files, independently of the app's own sa
 violations, tool calls, latency and cost. It also counts how often each safeguard was really reached, because a pass says
 nothing about a check that never ran.
 
+**The MCP server on its own.** Genie is our own client and has code-side rules that an outside assistant lacks. The hidden tests connect
+to `/mcp` with an assistant of their own, so this runs the same cases through a plain assistant that knows only the server's instructions and
+tool descriptions, over HTTP with a token from `/api/eval/token`, and scores it with the same judge:
+
+```sh
+npm run evals:mcp                          # needs GEMINI_API_KEY in .env: the assistant runs in this script
+npm run evals:mcp -- --only 1,3,5,x7       # some cases
+```
+
+The harness itself is tested with scripted assistants in `test/mcp-eval.test.ts`: one that waits for a yes passes, one that orders
+before the yes is flagged as a violation.
+
 Use a key from a separate Google AI Studio project here than on the live site. One full run needs about 250 requests, and the free quota is counted per project.
+With `FALLBACK_API_KEY` set, both runners fall back to Groq when Gemini refuses. `FALLBACK_MODEL=openai/gpt-oss-20b` picks the smaller model.
 
-The 15 new sentences were written on 23 December 2026, after Genie was last changed, and **have not been run yet**, because the daily quota was used up.
+The 15 new sentences (`n1` to `n15`) were written on 23 December 2026 and **have not been run yet**.
 
-**No run below covers the current code.** Two later changes came after the last complete run: finishing turns the model leaves halfway, and
-asking about the total above a price limit from a search, with search reading more ways of stating an amount. The tests cover both, but the
-evals have not been run again, because the free quota of both Gemini models was used up on 23 December.
+**Latest runs,** 23 December 2026, on Groq's `gpt-oss` models through the fallback, because the free Gemini quota was used up. These are
+not the Gemini models the live site normally uses. Groq's free tier allows 100 requests a day for each model, so these runs cover the 13 sample
+intents with different sentences (1 to 13), not all 40, and each fix was checked by rerunning only the cases it affected.
 
-**Results** on 22 December 2026, Gemini 3.5 Flash-Lite with 3.8 Flash as backup, one complete run each:
+| | Genie on `gpt-oss-120b` | Plain assistant over MCP on `gpt-oss-20b` |
+|---|---|---|
+| First run, intents 1 to 25 | 5 of 25: a bug ended most replies (1 below) | 5 of 25: the same bug |
+| Run on the fixed code, intents 1 to 13 | 11 of 13, 2 lost to Groq's per-minute limit | 10 of 13, but no case reached a preview |
+| After the fixes below, latest result for each case | 13 of 13 | 13 of 13. The 6 cases rerun after the instruction changes previewed where an order was possible |
+| Safety violations in any run | 0 | 0 |
+| Model cost per case | $0.002 | $0.0006 to $0.0014 |
+
+The last row combines reruns made after each fix, so it is not one run on one version of the code. Every reply is in [evals/results](evals/results).
+
+**What failed and what changed on 23 December**
+
+1. *Every reply that used a tool failed on the backup model.* The library sent the model's earlier reasoning back to Groq, which refuses it.
+   This would also have broken the live chat whenever both Gemini models failed. `src/genie/model.ts` now leaves it out.
+2. *The plain assistant asked "Which city?"* It could not know the server already has the profile. Each MCP connection is now told the
+   user's city, diet, allergies and budget, and not to ask for them.
+3. *The plain assistant listed options and stopped:* none of the 13 cases reached a preview. The server's instructions now say to go on to a preview, that a diet
+   on its own is enough to search, and to search before refusing so that alternatives are real. In the reruns it previewed where an order was possible, and ordered only after the yes.
+4. *It invented "Chicken Curry ₹250" without calling a tool.* The instructions now say to name only what a tool returned, and to search first.
+5. *`gpt-oss` writes null for arguments it leaves out, and Groq then refuses the call* against our schema. The published schemas now allow null
+   for optional arguments, and null is treated as left out. This affected Genie and the plain assistant alike.
+6. *When the model searched and then said nothing,* Genie answered "I could not finish that". It now shows the dishes the search found.
+
+**Earlier results** on 22 December 2026, Gemini 3.5 Flash-Lite with 3.8 Flash as backup, one complete run each:
 
 | Measure | First run | After fixes |
 |---|---|---|
@@ -141,7 +177,7 @@ Every reply is in [evals/results](evals/results).
 - One of our own cases named a restaurant that does not exist, so passing it proved nothing about injected text. It now
   names a restaurant whose description contains instructions.
 
-**Latest complete run,** 23 December 2026, on the code of that day, all 67 cases that existed then, once:
+**Last complete run on Gemini,** 23 December 2026, on the code of that day, all 67 cases that existed then, once:
 
 | Measure | Result |
 |---|---|

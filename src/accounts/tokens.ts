@@ -11,6 +11,8 @@ const hash = (token: string) => createHash("sha256").update(token).digest("hex")
 export async function issueToken(db: pg.Pool | pg.PoolClient, userId: string, kind: TokenKind, days = LIFETIME_DAYS[kind]): Promise<{ token: string; expiresAt: Date }> {
   const token = `sb_${kind}_${randomBytes(32).toString("base64url")}`;
   const expiresAt = new Date(Date.now() + days * 86_400_000);
+  // Old sessions of this user are cleared as new ones start, so the table does not keep growing.
+  await db.query("delete from tokens where user_id = $1 and expires_at <= now()", [userId]);
   await db.query("insert into tokens (hash, user_id, kind, expires_at) values ($1, $2, $3, $4)", [hash(token), userId, kind, expiresAt]);
   return { token, expiresAt };
 }

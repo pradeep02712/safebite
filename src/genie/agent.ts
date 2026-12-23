@@ -10,6 +10,7 @@ import { isPlainYes, isUnclear } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
 import { instructions } from "./prompt.ts";
 import { carryLimits, impliedByDiet, readStated, type Limits } from "../safety/stated.ts";
+import { nullableOptionals } from "../mcp/nullable.ts";
 import { connectTools, type ToolReply, type TwiggyTools } from "./tools.ts";
 import * as wording from "./wording.ts";
 
@@ -159,6 +160,8 @@ class TurnState {
   /** The preview this turn ends with. Null means the next "yes" agrees to nothing. */
   pending: Pending | null = null;
   order: Order | null = null;
+  /** The latest search that answered, so code can show its dishes when the model stops without a word. */
+  lastSearch: SearchResult | null = null;
   usage: Usage = { input_tokens: 0, output_tokens: 0, cost_usd: 0 };
   readonly hinglish: boolean;
 
@@ -187,7 +190,10 @@ class TurnState {
     const started = performance.now();
     const reply = await this.tools.call(name, args);
     const tool: ToolTrace = { name, args, ok: reply.ok, ...(!reply.ok && { refusal: reply.data }), ms: Math.round(performance.now() - started) };
-    if (reply.ok && name === "search_restaurants") tool.dishes = foundDishes(reply.data as SearchResult);
+    if (reply.ok && name === "search_restaurants") {
+      this.lastSearch = reply.data as SearchResult;
+      tool.dishes = foundDishes(this.lastSearch);
+    }
     this.trace.push(tool);
     this.emit({ type: "tool_end", tool });
     return reply;
@@ -252,7 +258,9 @@ function applyRules(name: string, args: Record<string, unknown>, { allergens, li
 async function converse(turn: TurnState, model: LanguageModel, context: { system: string; history: ModelMessage[]; rules: Rules }): Promise<ModelMessage[]> {
   let preview: Preview | null = null;
 
-  const run = async (name: string, args: Record<string, unknown>): Promise<unknown> => {
+  const run = async (name: string, given: Record<string, unknown>): Promise<unknown> => {
+    // Some models send null for an argument they leave out. It means the same as leaving it out.
+    const args = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null));
     if (name === "cancel_order" && !/cancel|radd|रद्द/i.test(turn.message) && !isPlainYes(turn.message)) {
       return { refused: "The user has not asked to cancel. Ask them first." };
     }
@@ -270,7 +278,7 @@ async function converse(turn: TurnState, model: LanguageModel, context: { system
   for (const { name, description, inputSchema } of await turn.tools.list()) {
     if (name === CODE_ONLY) continue;
     const { $schema: _, additionalProperties: __, ...schema } = inputSchema;
-    toolset[name] = dynamicTool({ description, inputSchema: jsonSchema(schema), execute: (args) => run(name, (args ?? {}) as Record<string, unknown>) });
+    toolset[name] = dynamicTool({ description, inputSchema: jsonSchema(nullableOptionals(schema)), execute: (args) => run(name, (args ?? {}) as Record<string, unknown>) });
   }
 
   const result = streamText({
@@ -308,7 +316,14 @@ async function converse(turn: TurnState, model: LanguageModel, context: { system
   if (preview) turn.ask(preview, false);
   else if (said.trim() === "") {
     const last = turn.trace.at(-1);
-    turn.say(last?.name === "preview_order" && /^(?:OVER_LIMIT|TOO_SLOW)/.test(last.refusal ?? "") ? wording.overLimit(last.refusal!, turn.hinglish) : wording.STUCK);
+    // Some models stop in silence after searching. The search still found something worth showing.
+    turn.say(
+      last?.name === "preview_order" && /^(?:OVER_LIMIT|TOO_SLOW)/.test(last.refusal ?? "")
+        ? wording.overLimit(last.refusal!, turn.hinglish)
+        : turn.lastSearch
+          ? wording.basicSearch(turn.lastSearch, turn.hinglish)
+          : wording.STUCK,
+    );
   }
   const added = turn.text.slice(said.length).trim();
   const messages = (await result.responseMessages) as ModelMessage[];
