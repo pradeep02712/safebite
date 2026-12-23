@@ -41,7 +41,7 @@ export function checkDish(profile: DietaryProfile, dish: DishFacts): Violation[]
   }
 
   const { known, unknown } = parseAllergens(profile.allergens);
-  const conflicts = known.filter((a) => dish.allergens.includes(a));
+  const conflicts = known.filter((a) => (a === "meat" ? dish.veg_type === "nonveg" : dish.allergens.includes(a)));
   if (conflicts.length > 0) {
     violations.push({ code: "ALLERGEN_CONFLICT", message: `${dish.name} contains ${conflicts.join(", ")}.` });
   }

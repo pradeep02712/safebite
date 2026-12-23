@@ -2,10 +2,13 @@
 export const ALLERGENS = ["dairy", "gluten", "soy", "peanut", "tree_nut", "egg", "shellfish", "fish"] as const;
 export type Allergen = (typeof ALLERGENS)[number];
 
-const isAllergen = (value: string): value is Allergen => (ALLERGENS as readonly string[]).includes(value);
+/** Everything a dish can be checked for. Meat is not an allergen, but people ask for it to be left out in the same words. */
+export type Avoidable = Allergen | "meat";
+
+const isAvoidable = (value: string): value is Avoidable => value === "meat" || (ALLERGENS as readonly string[]).includes(value);
 
 /** Everyday words mapped to labels. Vague words map to every label they could mean. */
-const SYNONYMS: Record<string, readonly Allergen[]> = {
+const SYNONYMS: Record<string, readonly Avoidable[]> = {
   milk: ["dairy"], lactose: ["dairy"], cheese: ["dairy"], paneer: ["dairy"], butter: ["dairy"], ghee: ["dairy"], curd: ["dairy"], cream: ["dairy"],
   doodh: ["dairy"], dudh: ["dairy"], dahi: ["dairy"], makhan: ["dairy"],
   wheat: ["gluten"], maida: ["gluten"], atta: ["gluten"], gehun: ["gluten"], gehu: ["gluten"],
@@ -17,21 +20,23 @@ const SYNONYMS: Record<string, readonly Allergen[]> = {
   prawn: ["shellfish"], shrimp: ["shellfish"], crab: ["shellfish"], lobster: ["shellfish"], jhinga: ["shellfish"], jheenga: ["shellfish"], kekda: ["shellfish"],
   machli: ["fish"], machhli: ["fish"], machhi: ["fish"],
   seafood: ["shellfish", "fish"],
+  // Dishes are not labelled by animal, so avoiding one kind of meat avoids all of it.
+  chicken: ["meat"], mutton: ["meat"], lamb: ["meat"], beef: ["meat"], pork: ["meat"], maas: ["meat"],
 };
 
 /** Labels meant by one word, or null when we have no data for it. */
-export function parseAllergen(term: string): readonly Allergen[] | null {
+export function parseAllergen(term: string): readonly Avoidable[] | null {
   const key = term.trim().toLowerCase().replace(/[\s-]+/g, "_");
   for (const candidate of [key, key.replace(/s$/, "")]) {
-    if (isAllergen(candidate)) return [candidate];
+    if (isAvoidable(candidate)) return [candidate];
     if (Object.hasOwn(SYNONYMS, candidate)) return SYNONYMS[candidate]!;
   }
   return null;
 }
 
 /** Splits free-form terms into labels we can check and terms we cannot. */
-export function parseAllergens(terms: readonly string[]): { known: Allergen[]; unknown: string[] } {
-  const known = new Set<Allergen>();
+export function parseAllergens(terms: readonly string[]): { known: Avoidable[]; unknown: string[] } {
+  const known = new Set<Avoidable>();
   const unknown = new Set<string>();
   for (const term of terms) {
     if (term.trim() === "") continue;
