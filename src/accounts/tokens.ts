@@ -8,6 +8,7 @@ const LIFETIME_DAYS: Record<TokenKind, number> = { session: 7, mcp: 90 };
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
+/** `days` may be a part of a day. */
 export async function issueToken(db: pg.Pool | pg.PoolClient, userId: string, kind: TokenKind, days = LIFETIME_DAYS[kind]): Promise<{ token: string; expiresAt: Date }> {
   const token = `sb_${kind}_${randomBytes(32).toString("base64url")}`;
   const expiresAt = new Date(Date.now() + days * 86_400_000);
@@ -38,6 +39,8 @@ export async function replaceMcpToken(db: pg.Pool, userId: string): Promise<{ to
     // Locking the user row makes simultaneous requests take turns, so only one token survives.
     await client.query("select 1 from users where id = $1 for update", [userId]);
     await client.query("delete from tokens where user_id = $1 and kind = 'mcp'", [userId]);
+    // Otherwise a disconnected assistant could renew its way back in.
+    await client.query("delete from oauth_refresh_tokens where user_id = $1", [userId]);
     const issued = await issueToken(client, userId, "mcp");
     await client.query("commit");
     return issued;

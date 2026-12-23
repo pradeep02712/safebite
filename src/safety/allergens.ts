@@ -58,6 +58,9 @@ export function parseAllergen(term: string): readonly Avoidable[] | null {
 const TASTE = /^(?:(?:red|green|spring|raw) )?(?:onions?|garlic|pyaa?z|lahsun|lehsun|ginger|adrak|chill?i(?:e?s)?|mirchi?|spic(?:e|es|y)|pepper|coriander|cilantro|dhaniya|tomato(?:es)?|potato(?:es)?|aloo|capsicum|sugar|salt|oil|mushrooms?|brinjals?|baingan|eggplants?|aubergines?|cabbage|cauliflower|gobi|beetroots?|bhindi|okra|karela|bitter gourd)$/;
 export const isTaste = (term: string): boolean => TASTE.test(term.trim().toLowerCase().replace(/[\s_-]+/g, " "));
 
+/** Rules out foods for what they are made of, not for the animal: "not chicken" turns down a dish. */
+export const isAllergen = (label: Avoidable): boolean => !isDietRule(label);
+
 /** Real allergens that restaurants here give no data on. Nothing can be confirmed safe for someone who names one. */
 const UNLISTED = /^(?:sesame|til|mustard|sarson|celery|lupin|sulphites?|sulfites?|corn|maize|coconut|kiwi)$/;
 export const isUnlistedAllergen = (term: string): boolean => UNLISTED.test(term.trim().toLowerCase());

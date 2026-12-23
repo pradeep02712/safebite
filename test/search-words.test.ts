@@ -105,6 +105,26 @@ describe.concurrent("limits and tastes written in the query", () => {
     expect(found.every((d) => d.spice_level >= 3 && d.price <= 300 && d.eta_minutes <= 30 && d.veg_type === "veg")).toBe(true);
   });
 
+  it.each([
+    ["rice, but not peanuts please", "peanut"],
+    ["rice, not peanuts", "peanut"],
+    ["anything but peanuts, chaat", "peanut"],
+    ["anything except peanuts", "peanut"],
+    ["dessert, everything but dairy", "dairy"],
+    ["rice, must not contain peanuts", "peanut"],
+  ])("leaves out dishes that contain what %j rules out", async (query, allergen) => {
+    const found = dishes(await search({}, { query, limit: 50 }));
+    expect(found.length).toBeGreaterThan(0);
+    const { rows } = await pool.query("select name from dishes where id = any($1) and $2 = any(allergens)", [found.map((d) => d.dish_id), allergen]);
+    expect(rows).toEqual([]);
+  });
+
+  it.each(["make it jain", "satvik food"])("finds only Jain dishes for %j", async (query) => {
+    const found = dishes(await search({}, { query, limit: 50 }));
+    expect(found.length).toBeGreaterThan(0);
+    expect((await pool.query("select 1 from dishes where id = any($1) and not jain_friendly", [found.map((d) => d.dish_id)])).rowCount).toBe(0);
+  });
+
   it("follows an explicit spice filter when the words disagree", async () => {
     const found = dishes(await search({}, { query: "spicy paneer", max_spice: 2 }));
     expect(found.length).toBeGreaterThan(0);

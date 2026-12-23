@@ -7,7 +7,7 @@ import { AREAS, areaAt, type City } from "../src/accounts/cities.ts";
 import { buildApp } from "../src/build-app.ts";
 import { ALLERGENS } from "../src/safety/allergens.ts";
 import { baseName, dishImage, MENU } from "../web/src/menu.ts";
-import { askToConfirm, placed } from "../src/genie/wording.ts";
+import { askAgain, askToConfirm, ORDER_OPENING, placed } from "../src/genie/wording.ts";
 import { languageOf, speakable } from "../web/src/speakable.ts";
 import { createTestPool } from "./test-db.ts";
 
@@ -77,6 +77,16 @@ it("knows the true ingredients of every dish it shows before login, and has a pi
   expect(new Set(rows.map(facts))).toEqual(new Set(MENU.map(facts)));
   expect(MENU.filter((d) => !existsSync(join("web/public", dishImage(d.name))))).toEqual([]);
   expect(["plate", "street", "rider", ...ALLERGENS].filter((name) => !existsSync(`web/public/art/${name}.webp`))).toEqual([]);
+});
+
+it("says what to know about an order before the part that the page replaces with a bill", () => {
+  const preview = { cart: { items: [], restaurant: { name: "Chaat Hub 1" }, total: 3430, eta_minutes: 31 }, address: "x", notices: ["Delivery is measured from the centre of Pune."] } as any;
+  for (const hinglish of [true, false]) {
+    const text = askToConfirm(preview, hinglish);
+    expect(text.slice(0, text.search(ORDER_OPENING))).toContain("measured from the centre of Pune");
+  }
+  const again = askAgain({ ...preview, confirm_total_because: ["Above the user's usual budget.", "Above the user's limit."] }, false);
+  expect(again).not.toContain("the user's");
 });
 
 it("reads replies aloud with every price and the question, but not codes or symbols", () => {

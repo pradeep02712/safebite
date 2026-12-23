@@ -50,14 +50,21 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
   };
   /**
    * Real messages show whether the model works, but a quiet hour shows nothing. Then the health check asks the model
-   * itself, at most twice an hour for the whole site, because every question uses up quota.
+   * itself, at most every two hours for the whole site, because every question uses up quota. After a failure it asks again as
+   * soon as that failure stops counting, so a broken model is never called healthy without being asked.
    */
-  const checked = new AttemptLimiter(pool, "genie-checked", 1, 30 * 60);
+  const checked = new AttemptLimiter(pool, "genie-checked", 1, 2 * 60 * 60);
   const worked = () => Promise.all([checked.take("all"), failures.reset("all"), quota.reset("all")]);
   const checkIfQuiet = async () => {
-    if (!options.model || !(await checked.take("all"))) return;
-    // Every model refused, and the next check is half an hour away, so this counts for as long as a used-up quota.
-    await ((await isAnswering(options.model)) ? worked() : quota.take("all"));
+    if (!options.model) return;
+    const known = await Promise.all([failures.count("all"), quota.count("all")]);
+    if (known.some((count) => count > 0) || !(await checked.take("all"))) return;
+    // Every model refused, so this counts for as long as a used-up quota.
+    await ((await isAnswering(options.model)) ? worked() : failed(quota));
+  };
+  const failed = async (kind: AttemptLimiter) => {
+    await kind.take("all");
+    await checked.reset("all");
   };
   const record = (work: Promise<unknown>) => work.catch((err: Error) => console.error("could not record Genie's health:", err.message));
 
@@ -141,7 +148,7 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
               : ["GENIE_FAILED", "Genie could not answer just now. Please try again."];
         if (error === "GENIE_BUSY") console.warn("genie is busy:", (err as Error).message);
         else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
-        if (error !== "GENIE_OFFLINE") await record(Promise.all([checked.take("all"), (isOutOfQuota(err) ? quota : failures).take("all")]));
+        if (error !== "GENIE_OFFLINE") await record(failed(isOutOfQuota(err) ? quota : failures));
         // An answer that broke off in the middle of its text is left as it is. If only tools ran, code finishes the turn:
         // with a preview when the cart was changed, else with a plain search.
         if (said) return void (await send({ type: "error", error, message } as { type: string }));

@@ -1,6 +1,6 @@
 import { plainText } from "../plain-text.ts";
-import { isUnlistedAllergen, parseAllergen } from "../safety/allergens.ts";
-import { readAllergens, readAmount } from "../safety/stated.ts";
+import { isAllergen, isUnlistedAllergen, parseAllergen } from "../safety/allergens.ts";
+import { mayBeTaste, readAllergens, readAmount } from "../safety/stated.ts";
 
 // Assistants often pass on the user's own words, such as "spicy chicken for two under 300".
 // This separates the limits in them from the words that name food or a restaurant.
@@ -43,7 +43,7 @@ export interface LeaveOut {
 /** Words that say nothing about which dish is meant. */
 const FILLER = new Set(
   (
-    "a an the some any me my i am im m but we us our you that this it is are be arrives arriving want wants need get give order find show search looking craving food foods dish dishes meal please pls something anything " +
+    "a an the some any me my i am im m but we us our you that this it is are be arrives arriving want wants need get give order find show search looking craving food foods dish dishes meal please pls something anything everything make made keep pure sure there all never chalega khata khati " +
     "do him her them us what whats which should would could can recommend recommended recommendation recommendations suggest suggestion suggestions hungry feel feeling like eat eating have has try add " +
     "from for of to in at on by no not without too very really so bit little less more good best nice tasty yummy delicious great popular famous top highest high rated rating favourite favorite special " +
     "extra extremely super under over above below within total budget open friendly level place places restaurant restaurants low high shudh shuddh tak " +
@@ -90,13 +90,14 @@ const withoutCount = (terms: string[]) => (terms.length > 1 && /^\d{1,2}$/.test(
 const NON_VEG = /\bnon[\s-]?veg(?:etarian)?\b/g;
 const VEG = /\b(?:pure\s+)?(?:veg(?:etarian)?|shakahari)\b/g;
 const VEGAN = /\bvegan\b/g;
-const JAIN = /\bjain\b/g;
+/** Satvik food has no onion or garlic either, and only Jain dishes are labelled that way. */
+const JAIN = /\b(?:jain|saa?t+vi[ck])\b/g;
 const WITHOUT = /\b(?:no|without|bina)\s+(?:any\s+)?(tree nuts?|[a-z]+)|\b(tree nut|[a-z]+)[\s-]free\b/g;
 /** "Without chicken, paneer or dosa" is without each of them. */
 const WITHOUT_LIST = /\b(no|without|bina)\s+((?:tree )?[a-z]+(?:\s*,\s*(?:tree )?[a-z]+)*\s*,?\s+(?:or|nor|ya)\s+(?!(?:no|without|bina)\b)(?=[a-z]))/g;
 /** "Not Chinese", "anything except dosa" and "I hate mushrooms", up to where the next thought begins. */
 const EXCEPT =
-  /\b(anything but|but (?:not|no)|except(?: for)?|excluding|other than|apart from|not|(?:i|we) (?:hate|dislike)|(?:don't|dont|do not) (?:want|like|need))\s+((?:[a-z]+\s+)*?[a-z]+)(?=\s*(?:$|[^a-z\s]|\b(?:and|but|with|please|pls|get|give|show|want|something|i|for|from|in|instead|aur|today|tonight)\b))/g;
+  /\b((?:any|every)thing but|but (?:not|no)|except(?: for)?|excluding|other than|apart from|not|(?:i|we) (?:hate|dislike)|(?:don't|dont|do not) (?:want|like|need))\s+((?:[a-z]+\s+)*?[a-z]+)(?=\s*(?:$|[^a-z\s]|\b(?:and|but|with|please|pls|get|give|show|want|something|i|for|from|in|instead|aur|today|tonight)\b))/g;
 /** Jain dishes contain neither. */
 const NOT_IN_JAIN_FOOD = /^(?:onions?|garlic|pyaa?z|lahsun|lehsun)$/;
 const TOGETHER = /,|&|\+|\b(?:and|aur|with|plus)\b/;
@@ -156,6 +157,10 @@ export function parseQuery(query: string): ParsedQuery {
   });
   text = text.replace(EXCEPT, (_, cue: string, things: string) => {
     for (const thing of things.split(/\s+(?:or|ya)\s+/)) {
+      // "Rice, not peanuts" leaves out dishes that contain peanut, not only those named after it.
+      const labels = mayBeTaste(thing) ? [] : (parseAllergen(thing) ?? []).filter(isAllergen);
+      labels.forEach((label) => exclude.add(label));
+      if (labels.length > 0) continue;
       const terms = searchTerms(thing);
       if (terms.length > 0) leave_out.push({ terms, thing: terms.join(" "), explicit: cue !== "not" });
     }

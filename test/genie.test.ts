@@ -568,11 +568,19 @@ describe("chat over HTTP", () => {
     expect(down.doStreamCalls).toHaveLength(1);
 
     // The next check finds it working again, without waiting for a visitor.
-    await new AttemptLimiter(pool, "genie-checked", 1, 1).reset("all");
+    await new AttemptLimiter(pool, "genie-quota", 1, 1).reset("all");
     const up = scriptedModel({ say: "OK" });
     const working = await request({ model: up });
     expect([await status(working), await status(working)]).toEqual([200, 200]);
     expect(up.doStreamCalls).toHaveLength(1);
+
+    // Once a failure stops counting, the model is asked again before it is called healthy.
+    await quiet();
+    const failing = await request({ model: scriptedModel(new Error("down"), new Error("still down")) });
+    await (await failing("POST", "/chat", { message: "hi" })).text();
+    expect(await status(failing)).toBe(200);
+    await new AttemptLimiter(pool, "genie-failures", 1, 1).reset("all");
+    expect(await status(failing)).toBe(503);
 
     // A real message says as much as a check, so none is spent.
     await quiet();

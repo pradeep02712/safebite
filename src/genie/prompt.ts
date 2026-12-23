@@ -1,8 +1,9 @@
 import type pg from "pg";
-import { weatherFact, type WeatherSource } from "./weather.ts";
+import { SUITS, weatherCallsFor, weatherFact, type WeatherSource } from "./weather.ts";
 import { readCart } from "../commerce/cart.ts";
 import { listOrders, usualOrders, type UsualOrder } from "../commerce/orders.ts";
 import { loadShopper } from "../commerce/shopper.ts";
+import { checkDish, type DishFacts } from "../safety/policy.ts";
 import type { Limits } from "../safety/stated.ts";
 
 const RULES = `You are Genie, the food ordering assistant of SafeBite. You order from Twiggy with your tools.
@@ -62,7 +63,9 @@ export async function instructions(pool: pg.Pool, userId: string, avoiding: stri
     usualOrders(pool, userId),
     weatherSource ? weatherSource(shopper.city).catch(() => null) : null,
   ]);
-  const weatherLine = weatherFact(shopper.city, weather);
+  const wanted = weatherCallsFor(weather);
+  const rules = { diet: shopper.diet, allergens: [...shopper.allergens, ...avoiding] };
+  const weatherLine = weatherFact(shopper.city, weather, wanted ? await onSale(pool, shopper.city, SUITS[wanted], rules) : []);
   const time = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", hour: "numeric", minute: "2-digit" }).format(new Date());
   return `${RULES}
 
@@ -73,6 +76,19 @@ Facts
 ${weatherLine ? `- ${weatherLine}\n` : ""}- Cart: ${cart.items.map((i) => `${i.quantity} × ${i.name} (${i.dish_id})${i.for ? ` for ${i.for}` : ""}`).join(", ") || "empty"}${cart.restaurant ? ` from ${cart.restaurant.name}` : ""}.
 - Latest order: ${latest ? `${latest.order_id} from ${latest.restaurant.name}, ${latest.status}` : "none"}.
 - Usual order: ${usual.length > 0 ? usual.map(describeUsual).join("; then ") : "none yet"}.`;
+}
+
+/** Up to four of these dishes that open restaurants in the city sell and that the food rules allow, in the order given. */
+async function onSale(pool: pg.Pool, city: string, names: readonly string[], rules: Parameters<typeof checkDish>[0]): Promise<string[]> {
+  // "Medu Vada (Large)" is a Medu Vada.
+  const { rows } = await pool.query<DishFacts>(
+    `select distinct regexp_replace(d.name, '( \\([^)]*\\))+$', '') as name, d.veg_type, d.jain_friendly, d.allergens
+     from dishes d join restaurants r on r.id = d.restaurant_id
+     where r.city = $1 and r.is_open and regexp_replace(d.name, '( \\([^)]*\\))+$', '') = any($2)`,
+    [city, names],
+  );
+  const allowed = new Set(rows.filter((dish) => checkDish(rules, dish).length === 0).map((dish) => dish.name));
+  return names.filter((name) => allowed.has(name)).slice(0, 4);
 }
 
 const describeUsual = ({ items, restaurant, times }: UsualOrder) =>

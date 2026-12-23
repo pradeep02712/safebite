@@ -131,10 +131,13 @@ not to ask for them. A plain assistant in our MCP eval asked "Which city?" befor
 resource metadata, authorization server metadata, dynamic client registration, and the authorization code flow with PKCE (S256 only),
 for public clients only. A 401 from `/mcp` names the metadata. Codes are stored as hashes, last 5 minutes and work once. A code is sent
 only to an address the client registered, and that address must be https or this computer. The token it gives is the same kind of assistant
-token as `POST /api/mcp-token` gives, so it orders under the user's food rules and cannot change the profile.
+token as `POST /api/mcp-token` gives, so it orders under the user's food rules and cannot change the profile. It lasts 8 hours, so a leaked
+one soon stops working. The assistant renews it with a refresh token that works once and lasts 90 days. When a used one is shown again, a copy
+must exist, so nothing from that sign-in can be renewed any more. Every answer names our server (`iss`, RFC 9207).
 
 **Weather only changes suggestions.** Genie's facts include the current weather in the user's city, from Open-Meteo, which needs no
-key. Only the city's centre is sent, never the user's address. Each city is asked at most every 30 minutes, and Genie stops waiting after
+key. The dishes it suggests for that weather are looked up first, so Genie hears only of ones that open restaurants in the city sell and that
+the user's food rules allow. Only the city's centre is sent, never the user's address. Each city is asked at most every 30 minutes, and Genie stops waiting after
 1.5 seconds, so a slow or failed answer never delays the chat. `WEATHER=off` turns it off. The MCP server leaves the weather out, so
 outside assistants get the same answers whatever the weather.
 

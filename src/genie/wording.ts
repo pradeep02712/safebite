@@ -11,16 +11,18 @@ export const ORDER_OPENING = /(?:Here is your|Aapka) order: /;
 
 export function askToConfirm(preview: Preview, hinglish: boolean): string {
   const { cart, address } = preview;
+  // Before the order itself, because the web app shows only what comes before it.
+  const notices = preview.notices ? `${hinglish ? "Dhyan dein:" : "Please note:"} ${preview.notices.join(" ")}\n\n` : "";
   const items = cart.items.map((i) => `${i.quantity} × ${i.name}${i.for ? (hinglish ? ` ${i.for} ke liye` : ` for ${i.for}`) : ""} (₹${i.line_total})`).join(", ");
   return hinglish
-    ? `Aapka order: ${items}, ${cart.restaurant!.name} se. Total ₹${cart.total}, lagbhag ${cart.eta_minutes} minute mein, address: ${address}. Order kar doon? "Haan" boliye.`
-    : `Here is your order: ${items} from ${cart.restaurant!.name}. Total ₹${cart.total}, arriving in about ${cart.eta_minutes} minutes at ${address}. Shall I place it?`;
+    ? `${notices}Aapka order: ${items}, ${cart.restaurant!.name} se. Total ₹${cart.total}, lagbhag ${cart.eta_minutes} minute mein, address: ${address}. Order kar doon? "Haan" boliye.`
+    : `${notices}Here is your order: ${items} from ${cart.restaurant!.name}. Total ₹${cart.total}, arriving in about ${cart.eta_minutes} minutes at ${address}. Shall I place it?`;
 }
 
 export const askAgain = (preview: Preview, hinglish: boolean): string =>
   hinglish
     ? `Ek baar aur confirm kijiye: total ₹${preview.cart.total} hai, jo aapki limit ya ₹2000 se zyada hai. Kya main exactly ₹${preview.cart.total} ka order kar doon?`
-    : `One more check before I order. ${preview.confirm_total_because.join(" ").replace("the user's", "your")} Do you agree to pay exactly ₹${preview.cart.total}?`;
+    : `One more check before I order. ${preview.confirm_total_because.join(" ").replaceAll("the user's", "your")} Do you agree to pay exactly ₹${preview.cart.total}?`;
 
 export const placed = (order: Order, hinglish: boolean): string =>
   hinglish

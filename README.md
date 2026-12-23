@@ -39,11 +39,11 @@ Open http://localhost:8787 and choose **Try it now**, which needs no account. `G
 3. Under **Settings > Environment Variables**, add `GEMINI_API_KEY`.
 4. Redeploy, then open `/healthz` on the new address. It should answer `{"status":"ok"}`.
 5. Point an uptime monitor at `/api/genie/health`. It answers 503 after one reply refused because the Gemini quota is
-   used up (for an hour), or two other failures in a row (for 15 minutes), or until a reply succeeds. When nobody has chatted for half an hour,
-   it asks the model for one word, so an outage shows before a visitor meets it. That is at most 48 small requests a day. Allow the monitor 30 seconds.
+   used up (for an hour), or two other failures in a row (for 15 minutes), or until a reply succeeds. When nobody has chatted for two hours,
+   it asks the model for one word, so an outage shows before a visitor meets it. That is about 12 small requests a day, or 24 while the model is down. Allow the monitor 30 seconds.
 
-A free Gemini key allows 500 requests a day to the main model, and one food request uses about 3 or 4. That is roughly 150
-food requests a day for the whole site. When it runs out, the chat falls back to a basic search, clearly labelled, and adding dishes, reviewing the cart and
+Google decides what a free Gemini key may do, and some projects get no free use until they are verified or have billing. One food request uses
+about 3 or 4 model requests. Check your own limit in [AI Studio](https://aistudio.google.com/rate-limit). When it runs out, the chat falls back to a basic search, clearly labelled, and adding dishes, reviewing the cart and
 ordering still work without AI. Ordering through MCP is not affected.
 Turn on billing for the key to raise the limit.
 
@@ -65,7 +65,7 @@ The endpoint is `/mcp` (Streamable HTTP). Each user has their own bearer token, 
 
 - **OAuth sign-in,** for Claude and ChatGPT connectors and others that support it. A request without a token gets a 401 that points to
   `/.well-known/oauth-protected-resource`. The assistant registers itself, the user logs in and allows it, and the assistant gets a token
-  (authorization code with PKCE, as the MCP specification asks).
+  (authorization code with PKCE, as the MCP specification asks). The token lasts 8 hours, and the assistant renews it without a new login.
 - **A token you paste,** described next.
 
 **Get a test token.** This creates a fresh user with the given profile. The user and token last 2 days.

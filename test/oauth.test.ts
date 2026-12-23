@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { replaceMcpToken } from "../src/accounts/tokens.ts";
 import { createUser } from "../src/accounts/users.ts";
 import { buildApp } from "../src/build-app.ts";
 import { createTestPool } from "./test-db.ts";
@@ -57,6 +58,7 @@ async function agree(challenge: string, cookie: string): Promise<string> {
   const back = new URL(res.headers.get("location")!);
   expect(`${back.origin}${back.pathname}`).toBe(REDIRECT);
   expect(back.searchParams.get("state")).toBe("xyz");
+  expect(back.searchParams.get("iss")).toBe("http://localhost");
   return back.searchParams.get("code")!;
 }
 
@@ -67,11 +69,11 @@ describe("OAuth for MCP clients", () => {
   it("points a client without a token to the sign-in, as the MCP specification asks", async () => {
     const res = await app.request("http://localhost/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     expect(res.status).toBe(401);
-    expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource"');
+    expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource", scope="order"');
     const resource = (await (await app.request("http://localhost/.well-known/oauth-protected-resource")).json()) as Record<string, unknown>;
     expect(resource).toMatchObject({ resource: "http://localhost/mcp", authorization_servers: ["http://localhost"] });
     const server = (await (await app.request("http://localhost/.well-known/oauth-authorization-server")).json()) as Record<string, unknown>;
-    expect(server).toMatchObject({ token_endpoint: "http://localhost/oauth/token", code_challenge_methods_supported: ["S256"], registration_endpoint: "http://localhost/oauth/register" });
+    expect(server).toMatchObject({ token_endpoint: "http://localhost/oauth/token", code_challenge_methods_supported: ["S256"], registration_endpoint: "http://localhost/oauth/register", authorization_response_iss_parameter_supported: true });
   });
 
   it("signs a user in, asks their consent, and gives a token that orders over MCP", async () => {
@@ -112,6 +114,45 @@ describe("OAuth for MCP clients", () => {
 
     const other = await agree(challenge, cookie);
     expect(((await (await exchange(other, pkce().verifier)).json()) as { error: string }).error).toBe("invalid_grant");
+  });
+
+  describe("renewing access", () => {
+    type Grant = { access_token: string; refresh_token: string; expires_in: number; error?: string };
+    const renew = async (refresh_token: string, client_id = clientId) => (await (await post("/oauth/token", { grant_type: "refresh_token", refresh_token, client_id })).json()) as Grant;
+    const signIn = async () => {
+      const { verifier, challenge } = pkce();
+      return (await (await exchange(await agree(challenge, await logIn(challenge)), verifier)).json()) as Grant;
+    };
+    const works = async (token: string) => (await app.request("http://localhost/api/cart", { headers: { Authorization: `Bearer ${token}` } })).status === 200;
+
+    it("gives a new short token without a login, and each refresh token works once", async () => {
+      const first = await signIn();
+      expect(first.expires_in).toBeLessThanOrEqual(8 * 60 * 60);
+      expect((await renew(first.refresh_token, "client_other")).error).toBe("invalid_grant");
+      const second = await renew(first.refresh_token);
+      expect(await works(second.access_token)).toBe(true);
+      expect(second.refresh_token).not.toBe(first.refresh_token);
+      // The first one is shown again, so a copy exists. Everything from that sign-in stops renewing.
+      expect((await renew(first.refresh_token)).error).toBe("invalid_grant");
+      expect((await renew(second.refresh_token)).error).toBe("invalid_grant");
+    });
+
+    it("gives only one of two simultaneous requests a token, and none after it expires", async () => {
+      const racing = await signIn();
+      const replies = await Promise.all([renew(racing.refresh_token), renew(racing.refresh_token)]);
+      expect(replies.filter((r) => r.access_token)).toHaveLength(1);
+      const late = await signIn();
+      await pool.query("update oauth_refresh_tokens set expires_at = now()");
+      expect((await renew(late.refresh_token)).error).toBe("invalid_grant");
+    });
+
+    it("cannot outlive the user disconnecting their assistants", async () => {
+      const { refresh_token, access_token } = await signIn();
+      const { rows } = await pool.query("select id from users where email = $1", [EMAIL]);
+      await replaceMcpToken(pool, rows[0].id);
+      expect(await works(access_token)).toBe(false);
+      expect((await renew(refresh_token)).error).toBe("invalid_grant");
+    });
   });
 
   it("never sends a code to an address the client did not register", async () => {

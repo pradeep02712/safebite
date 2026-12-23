@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { getCookie } from "hono/cookie";
 import { cors } from "hono/cors";
@@ -17,7 +17,9 @@ import { clientIp } from "../client-ip.ts";
  */
 
 const CODE_MINUTES = 5;
-const TOKEN_DAYS = 90;
+/** A leaked access token soon stops working. The assistant renews it with a refresh token, which works once. */
+const ACCESS_HOURS = 8;
+const REFRESH_DAYS = 90;
 
 export interface OAuthOptions {
   secureCookies: boolean;
@@ -27,6 +29,7 @@ export interface OAuthOptions {
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("base64url");
+/** Codes and refresh tokens are stored only like this. */
 const hashCode = (code: string) => createHash("sha256").update(code).digest("hex");
 
 /** Only https, or http on this computer, because the code travels in this address. */
@@ -64,6 +67,12 @@ const tokenSchema = z.object({
   redirect_uri: z.string().max(500),
   client_id: z.string().max(100),
   code_verifier: z.string().regex(/^[\w.~-]{43,128}$/),
+});
+
+const refreshSchema = z.object({
+  grant_type: z.literal("refresh_token"),
+  refresh_token: z.string().max(200),
+  client_id: z.string().max(100),
 });
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
@@ -132,7 +141,8 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
       token_endpoint: `${origin(c)}/oauth/token`,
       registration_endpoint: `${origin(c)}/oauth/register`,
       response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code"],
+      grant_types_supported: ["authorization_code", "refresh_token"],
+      authorization_response_iss_parameter_supported: true,
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
       scopes_supported: ["order"],
@@ -156,7 +166,7 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
         client_name: name,
         redirect_uris: parsed.data.redirect_uris,
         token_endpoint_auth_method: "none",
-        grant_types: ["authorization_code"],
+        grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
         client_id_issued_at: Math.floor(Date.now() / 1000),
       },
@@ -176,6 +186,7 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
     const parsed = authorizeSchema.safeParse(input);
     if (!parsed.success) {
       const back = new URL(input.redirect_uri);
+      back.searchParams.set("iss", origin(c));
       back.searchParams.set("error", "invalid_request");
       back.searchParams.set("error_description", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
       if (typeof input.state === "string") back.searchParams.set("state", input.state);
@@ -230,6 +241,8 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
     }
 
     const back = new URL(request.redirect_uri);
+    // Tells the assistant which server answered, so an answer cannot be passed off as another server's (RFC 9207).
+    back.searchParams.set("iss", origin(c));
     if (request.state !== undefined) back.searchParams.set("state", request.state);
     if (form.action !== "allow") {
       back.searchParams.set("error", "access_denied");
@@ -238,6 +251,7 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
     const userId = await loggedIn(c);
     if (!userId) return c.html(loginPage(request, client, "Your session ended. Log in again."), 401);
     const code = randomBytes(32).toString("base64url");
+    await db.query("delete from oauth_codes where expires_at <= now()");
     await db.query(
       `insert into oauth_codes (hash, client_id, user_id, redirect_uri, code_challenge, expires_at)
        values ($1, $2, $3, $4, $5, now() + make_interval(mins => $6))`,
@@ -247,15 +261,41 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
     return c.redirect(back.href, 302);
   });
 
+  /** A new access token, and the refresh token that will replace it. */
+  const grantTokens = async (userId: string, clientId: string, signIn: string) => {
+    const { token, expiresAt } = await issueToken(db, userId, "mcp", ACCESS_HOURS / 24);
+    const refresh = `sb_refresh_${randomBytes(32).toString("base64url")}`;
+    await db.query("delete from oauth_refresh_tokens where user_id = $1 and expires_at <= now()", [userId]);
+    await db.query(
+      "insert into oauth_refresh_tokens (hash, sign_in, client_id, user_id, expires_at) values ($1, $2, $3, $4, now() + make_interval(days => $5))",
+      [hashCode(refresh), signIn, clientId, userId, REFRESH_DAYS],
+    );
+    return { access_token: token, token_type: "Bearer", expires_in: Math.floor((expiresAt.getTime() - Date.now()) / 1000), refresh_token: refresh, scope: "order" };
+  };
+
   app.post("/oauth/token", open, async (c) => {
     const fail = (error: string, description: string, status: 400 | 429 = 400) => c.json({ error, error_description: description }, status, { "Cache-Control": "no-store" });
     if (!(await tokens.take(clientIp(c, options.trustProxy)))) return fail("slow_down", "Too many requests. Try again in a minute.", 429);
     const raw = (c.req.header("content-type") ?? "").includes("json") ? await c.req.json().catch(() => ({})) : await c.req.parseBody();
+    if ((raw as Record<string, unknown>).grant_type === "refresh_token") {
+      const asked = refreshSchema.safeParse(raw);
+      if (!asked.success) return fail("invalid_request", asked.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
+      const key = [hashCode(asked.data.refresh_token), asked.data.client_id];
+      // Marked as used in the same step as it is read, so only one of two racing requests gets a new token.
+      const { rows } = await db.query<{ user_id: string; sign_in: string }>(
+        "update oauth_refresh_tokens set used_at = now() where hash = $1 and client_id = $2 and used_at is null and expires_at > now() returning user_id, sign_in",
+        key,
+      );
+      if (rows[0]) return c.json(await grantTokens(rows[0].user_id, asked.data.client_id, rows[0].sign_in), 200, { "Cache-Control": "no-store" });
+      // Shown twice: someone has a copy, and we cannot tell who. The user has to sign in again.
+      await db.query("delete from oauth_refresh_tokens where sign_in in (select sign_in from oauth_refresh_tokens where hash = $1 and client_id = $2 and used_at is not null)", key);
+      return fail("invalid_grant", "The refresh token is unknown, used or expired. Sign in again.");
+    }
     const parsed = tokenSchema.safeParse(raw);
     if (!parsed.success) {
       const grant = (raw as Record<string, unknown>).grant_type;
       return grant !== undefined && grant !== "authorization_code"
-        ? fail("unsupported_grant_type", "Only authorization_code is supported.")
+        ? fail("unsupported_grant_type", "Only authorization_code and refresh_token are supported.")
         : fail("invalid_request", parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
     }
     const { code, redirect_uri, client_id, code_verifier } = parsed.data;
@@ -268,12 +308,7 @@ export function oauthRoutes(db: pg.Pool, options: OAuthOptions): Hono {
     if (!grant || grant.expired || grant.client_id !== client_id || grant.redirect_uri !== redirect_uri || sha256(code_verifier) !== grant.code_challenge) {
       return fail("invalid_grant", "The code is unknown, used, expired, or does not match this client, address or verifier.");
     }
-    const { token, expiresAt } = await issueToken(db, grant.user_id, "mcp", TOKEN_DAYS);
-    return c.json(
-      { access_token: token, token_type: "Bearer", expires_in: Math.floor((expiresAt.getTime() - Date.now()) / 1000), scope: "order" },
-      200,
-      { "Cache-Control": "no-store" },
-    );
+    return c.json(await grantTokens(grant.user_id, client_id, randomUUID()), 200, { "Cache-Control": "no-store" });
   });
 
   return app;

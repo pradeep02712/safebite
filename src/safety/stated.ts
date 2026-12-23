@@ -17,9 +17,9 @@ export interface Stated extends Limits {
   lifted?: (keyof Limits)[];
 }
 
-const BEFORE = /\b(?:no|without|avoid(?:ing)?|free (?:of|from)|(?:can't|cant|cannot|can not|don't|dont|do not|must not) (?:have|eat)|bina|zero)\s+((?:[a-z_-]+[\s,/&]*){1,8})/g;
+const BEFORE = /\b(?:no|without|avoid(?:ing)?|(?:stay|keep) away from|steer clear of|free (?:of|from)|(?:can't|cant|cannot|can not|don't|dont|do not|must not) (?:have|eat)|bina|zero)\s+((?:[a-z_-]+[\s,/&]*){1,8})/g;
 const AFTER = /\b([a-z]+(?:[ _][a-z]+)?)(?:[ -]free\b| allergy\b| allergic\b| intoleran(?:t|ce)\b| sensitiv(?:e|ity)\b| se allergy\b| ki allergy\b| nahi\b| nahin\b| mat\b| ke bina\b)/g;
-const CONNECTORS = new Set(["and", "or", "aur", "ya", "any", "to", "se", "both"]);
+const CONNECTORS = new Set(["and", "or", "aur", "ya", "any", "to", "se", "both", "all", "the", "raw", "added", "trace", "traces", "of"]);
 
 /** Kinds of meat. "No chicken, mutton instead" turns down a dish, so on its own it must not rule out all meat. */
 const MEATS = new Set(["chicken", "mutton", "lamb", "beef", "pork"]);
@@ -50,14 +50,19 @@ const leadingAllergens = (text: string): string[] => readList(text).labels;
 
 // Softer wording. "I don't want egg biryani" turns down a dish, so the allergen must be where the phrase ends.
 const DECLINED =
-  /\b(?:(?:that|which)\s+(?:doesn't|doesnt|does not|don't|dont|do not)\s+(?:contain|have|include)|(?:don't|dont|do not|can't|cant|cannot|can not|never)\s+(?:want|like|need|add|put|use|include|tolerate|touch|digest)|(?:nothing|not anything)\s+(?:with|containing|that has)|sensitive to|react(?:s)?(?: [a-z]+ly)? to|reaction to|(?:remove|skip|exclude|leave out|take out|hold|minus)(?: (?:all|the|(?:any|every)thing (?:with|containing)))?)\s+((?:(?:any|the|tree|and|or)\s+)*[a-z]+(?:(?:\s*,\s*|\s+(?:and|or)\s+)(?:any\s+)?(?:tree\s+)?[a-z]+)*)(?=\s*(?:[.,;!?]|$|\s(?:in|on|at|please|pls|because|but|so|as|get|give)\b))/g;
+  /\b(?:(?:anything|everything|something|any \w+|all)\s+but(?:\s+not)?|(?:but|and|just|(?<=,\s*))\s*\bnot|(?:must|should|may)(?:n't|nt| not)\s+(?:contain|have|include|come with)|not\s+(?:ok|okay|fine|good)\s+with|except(?:ing)?(?:\s+for)?|excluding|other than|apart from|(?:that|which)\s+(?:doesn't|doesnt|does not|don't|dont|do not)\s+(?:contain|have|include)|(?:don't|dont|do not|can't|cant|cannot|can not|never)\s+(?:want|like|need|add|put|use|include|tolerate|touch|digest|do|contain|(?:give|serve|send)(?: me| us)?)|(?:nothing|not anything)\s+(?:with|containing|that has)|sensitive to|react(?:s)?(?: [a-z]+ly)? to|reaction to|(?:remove|skip|exclude|leave out|take out|hold|minus)(?: (?:all|the|(?:any|every)thing (?:with|containing)))?)\s+((?:(?:any|all|the|raw|tree|and|or)\s+)*[a-z]+(?:(?:\s*,\s*|\s+(?:and|or)\s+)(?:any\s+)?(?:tree\s+)?[a-z]+)*)(?=\s*(?:[.,;!?]|$|\s(?:in|on|at|please|pls|because|but|so|as|get|give)\b))/g;
 /** Also names of dishes and ingredients. Not wanting paneer today is a taste, and must not rule out all dairy. */
 const ALSO_A_TASTE = /\b(?:paneer|cheese|butter|ghee|curd|cream|tofu|prawns?|jhinga|shrimps?|crabs?|lobsters?)\b/;
-const KEEP_AWAY = /\bkeep\s+(?:(?:all|any|the)\s+)?((?:tree )?[a-z]+)\s+(?:away|out)\b/g;
+export const mayBeTaste = (words: string): boolean => ALSO_A_TASTE.test(words);
+const KEEP_AWAY = /\b(?:keep|leave|take)\s+(?:(?:all|any|the)\s+)?((?:tree )?[a-z]+)\s+(?:away|out|off)\b/g;
+/** "Peanuts are not allowed", "nuts are banned". */
+const FORBIDDEN = /\b((?:tree )?[a-z]+)\s+(?:(?:is|are)\s+)?(?:not\s+(?:allowed|ok|okay|acceptable|permitted)|banned|forbidden|prohibited)\b/g;
+/** "Peanut ke alawa" and "peanut chhod ke" are "except peanut". "Dairy se problem hai" is "dairy is a problem". */
+const EXCEPT_HINDI = /\b((?:tree )?[a-z]+)\s+(?:(?:ko\s+)?(?:chh?od|hata)[a-z]*|ke\s+(?:alawa|alava|siva|siwa|bagair)|se\s+(?:problem|dikkat|pareshani|takleef))\b/g;
 const MAKES_ILL = /\b((?:tree )?[a-z]+)\s+(?:makes?|gives?)\s+me\s+(?:feel\s+)?(?:(?:very|really|so|a)\s+)*(?:sick|ill|unwell|itchy|hives|rash|rashes|break out|swell|vomit|throw up|choke)\b/g;
 /** "Peanuts will kill me", "dairy is a problem for my son", "nuts are off limits". */
 const HARMS =
-  /\b((?:tree )?[a-z]+)\s+(?:(?:will|would|could|can|might)\s+(?:kill|hurt|harm)\s+(?:me|us|him|her|my \w+)|(?:is|are)\s+(?:off[\s-]limits|(?:(?:a|an|very|really|so|not)\s+)*(?:problem|issue|dangerous|deadly|bad|poison|unsafe|safe|good)\s+(?:for|to)\s+(?:me|us|him|her|my \w+)))\b/g;
+  /\b((?:tree )?[a-z]+)\s+(?:(?:(?:will|would|could|can|might)\s+)?(?:kill|hurt|harm)s?\s+(?:me|us|him|her|my \w+)|(?:is|are)\s+(?:off[\s-]limits|(?:(?:a|an|very|really|so|not)\s+)*(?:problem|issue|dangerous|deadly|bad|poison|unsafe|safe|good)\s+(?:for|to)\s+(?:me|us|him|her|my \w+)))\b/g;
 const EGGLESS = /\beggless\b/g;
 
 // An allergy named outright. When there is no data on it, it is kept by name, and the safety rules then block.
@@ -71,7 +76,8 @@ const NOT_A_FOOD = new Set(
 
 const I_AM = String.raw`\b(?:i am|i'm|im|we are|we're|(?:i|we) (?:only eat|eat only)|main|mai|hum)\s+(?:(?:a|an|only|pure|strictly|strict|ek)\s+)*`;
 const VEGETARIAN = new RegExp(String.raw`${I_AM}(?:veg|vegetarian|shakahari)\b`);
-const JAIN = new RegExp(String.raw`${I_AM}jain\b`);
+/** "Make it Jain" is about the order. Satvik food has no onion or garlic either, and only Jain dishes are labelled that way. */
+const JAIN = new RegExp(String.raw`${I_AM}(?:jain|sat+vi[ck]|saat+vi[ck])\b|(?<!(?:don't|dont|do not|not) )\b(?:make|keep) (?:it|this|that|them|everything|the order) (?:(?:pure|fully|strictly) )?(?:jain|sat+vi[ck]|saat+vi[ck])\b`);
 const EGGETARIAN = new RegExp(String.raw`${I_AM}egg(?:e|i)?tarian\b|${I_AM}(?:veg|vegetarian)\b[^.!?]*\beat eggs?\b(?<!(?:don't|dont|not|never) eat eggs?)`);
 const VEGAN = /(?<!\bnot )(?<!\bnot a )(?<!n't )\bvegan\b/;
 
@@ -194,7 +200,12 @@ export function readAllergens(text: string): { allergens: string[]; lasting: str
     const fine = /\b(?:good|safe)\b/.test(m[0]) !== /\bnot\b/.test(m[0]);
     if (!fine) whole(parseAllergen(m[1]!) ?? parseAllergen(m[1]!.split(" ").at(-1)!) ?? [], m);
   }
-  for (const m of wishes.matchAll(KEEP_AWAY)) whole(parseAllergen(m[1]!) ?? [], m);
+  for (const pattern of [KEEP_AWAY, FORBIDDEN, EXCEPT_HINDI]) {
+    for (const m of wishes.matchAll(pattern)) {
+      const word = m[1]!.split(" ").at(-1)!;
+      if (!ALSO_A_TASTE.test(word) && !MEATS.has(word)) whole(parseAllergen(m[1]!) ?? parseAllergen(word) ?? [], m);
+    }
+  }
   for (const m of wishes.matchAll(MAKES_ILL)) whole(parseAllergen(m[1]!) ?? parseAllergen(m[1]!.split(" ").at(-1)!) ?? [], m);
   for (const m of wishes.matchAll(AFTER)) {
     const words = m[1]!.split(/[ _]/);

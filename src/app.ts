@@ -88,7 +88,7 @@ export function createApp(deps: AppDeps): Hono {
     const authInfo = token ? await deps.verifyToken(token) : null;
     if (!authInfo) {
       // The resource metadata tells an OAuth-capable assistant where the user can sign in (RFC 9728).
-      const challenge = deps.oauth ? `Bearer resource_metadata="${deps.oauth.metadataUrl(c)}"` : "Bearer";
+      const challenge = deps.oauth ? `Bearer resource_metadata="${deps.oauth.metadataUrl(c)}", scope="order"` : "Bearer";
       return c.json({ error: "unauthorized", message: "Send a valid token as 'Authorization: Bearer <token>', or sign in with OAuth." }, 401, {
         "WWW-Authenticate": challenge,
       });

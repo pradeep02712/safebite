@@ -35,6 +35,9 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 | Genie's health check said "ok" while every model refused, because nobody had chatted | Judging the live site against the brief | When it is quiet, the check asks the model itself |
 | "Mushroom" sent as an allergen blocked every dish | The same check | It counts as a taste, unless the user says they are allergic |
 | "Order 12 chicken biryani" found nothing, although "12 chicken biryani" did | The same check | A number before the dish is always a quantity |
+| "Rice, but not peanuts" and "anything but peanuts" in a search returned peanut dishes for a user with no saved allergy | Sending more wordings to the live server, then trying 65 of them | The shared reader knows these and about 15 more ways to rule out a food |
+| In the rain, Genie was told to suggest soup, chai and pakoda, which nobody here sells | Checking the hint against the dataset | It now names dishes sold in the user's city that pass their food rules |
+| Genie never passed on a warning such as "delivery is measured from the city centre", although outside assistants were told | Reading every file against the brief | The warning comes before the order |
 | The quantity buttons covered the dish name in a narrow cart | Using the app in a browser at tablet and phone width | The row now takes two lines there |
 
 ## How to check the claims
