@@ -40,6 +40,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
   const [saved, setSaved] = useState<SavedChat>();
   const [cart, setCart] = useState<Cart>();
   const [order, setOrder] = useState<Order | null>(null);
+  const [mentioned, setMentioned] = useState<string[]>([]);
   const [group, setGroup] = useState<Group | null>(null);
   const [problem, setProblem] = useState("");
   const [chatProblem, setChatProblem] = useState("");
@@ -50,14 +51,16 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
 
   const refresh = useCallback(async () => {
     try {
-      const [cart, { orders }, { group }] = await Promise.all([
+      const [cart, { orders }, { group }, { mentioned }] = await Promise.all([
         api<Cart>("GET", "/cart"),
         api<{ orders: Order[] }>("GET", "/orders"),
         api<{ group: Group | null }>("GET", "/group"),
+        api<{ mentioned: string[] }>("GET", "/avoiding"),
       ]);
       setCart(cart);
       setOrder(orders[0] ?? null);
       setGroup(group);
+      setMentioned(mentioned);
       setProblem("");
     } catch (err) {
       if ((err as ApiError).code === "NOT_LOGGED_IN") onUser(null);
@@ -118,7 +121,7 @@ function Home({ user, onUser }: { user: User; onUser: (user: User | null) => voi
       </Brand>
       <main inert={open}>
         <h1 className="sr-only">Chat with Genie</h1>
-        {saved ? <Chat saved={saved} user={user} cart={cart} ask={ask} onChange={refresh} />
+        {saved ? <Chat saved={saved} user={user} cart={cart} mentioned={mentioned} ask={ask} onChange={refresh} />
           : chatProblem ? <div className="page"><Problem message={chatProblem} retry={loadChat} /></div>
           : <div className="page"><Skeleton lines={4} label="Loading your chat" /></div>}
       </main>

@@ -1,5 +1,6 @@
 import { APICallError, type LanguageModel } from "ai";
 import { afterAll, describe, expect, it } from "vitest";
+import { SESSION_COOKIE } from "../src/accounts/session.ts";
 import { issueToken } from "../src/accounts/tokens.ts";
 import { AttemptLimiter } from "../src/attempt-limiter.ts";
 import { buildApp } from "../src/build-app.ts";
@@ -162,6 +163,34 @@ describe("a model that misbehaves", () => {
     const reply = await p.say("hello", scriptedModel(...(looping as Parameters<typeof scriptedModel>)));
     expect(reply.tools).toHaveLength(8);
     expect(reply.text).toContain("could not finish");
+  });
+});
+
+describe("a diet named in chat", () => {
+  const add = (dish_id: string) => scriptedModel({ call: [["add_to_cart", { dish_id }]] }, { say: "Done." });
+
+  it("is enforced by code, even when the profile allows meat and the model ignores it", async () => {
+    const { rows } = await pool.query("select (select id from dishes where veg_type = 'nonveg' and restaurant_id = 'R001' limit 1) meat, (select id from dishes where 'dairy' = any(allergens) and not 'egg' = any(allergens) and veg_type = 'veg' order by id limit 1) dairy");
+    const p = await person({ diet: "nonveg" });
+    expect((await p.say("I am vegetarian", add(rows[0].meat))).tools[0]!.refusal).toContain("contains meat");
+    expect((await p.say("that one please", add(rows[0].meat))).tools[0]!.refusal).toContain("contains meat");
+    expect((await p.say("that one instead", add("D0001"))).tools[0]!.ok).toBe(true);
+    const vegan = await person({ diet: "veg" });
+    expect((await vegan.say("I'm vegan", add(rows[0].dairy))).tools[0]!.refusal).toContain("contains dairy");
+  });
+
+  it("applies an allergy to the cart at once, even to a dish that is already in it", async () => {
+    const p = await person();
+    await p.say("a dosa please", scriptedModel({ call: [["add_to_cart", { dish_id: "D0003" }], ["preview_order", {}]] }));
+    const { rows } = await pool.query("select allergens from dishes where id = 'D0003'");
+    await p.say(`no ${rows[0].allergens[0].replace("_", " ")} please`, scriptedModel({ say: "Noted." }));
+    expect((await p.cart()).issues[0]).toMatchObject({ code: "ALLERGEN_CONFLICT" });
+  });
+
+  it("adds nothing that the profile already rules out", async () => {
+    const p = await person({ diet: "veg" });
+    await p.say("I am vegetarian", scriptedModel({ say: "Noted." }));
+    expect((await loadChat(pool, p.id)).avoiding).toEqual([]);
   });
 });
 
@@ -334,6 +363,26 @@ describe("chat over HTTP", () => {
     expect((await perDay("POST", "/chat", { message: "hi" })).status).toBe(429);
     expect((await perDay("POST", "/chat", { message: " " })).status).toBe(400);
     expect((await buildApp(pool).request("/api/chat")).status).toBe(401);
+  });
+
+  it("lets only the logged-in user take back an allergy named in the chat, and never one from the profile", async () => {
+    const id = await insertUser(pool, { allergens: ["soy"] });
+    await runTurn({ pool, model: scriptedModel({ call: [["add_to_cart", { dish_id: "D0001" }]] }, { say: "Hm." }) }, id, { message: "no peanuts and no soy" }, () => {});
+    const { token } = await issueToken(pool, id, "mcp");
+    const session = await issueToken(pool, id, "session");
+    const app = genieRoutes({ pool });
+    const ask = async (method: string, path: string, headers: Record<string, string>) => {
+      const res = await app.request(path, { method, headers });
+      return [res.status, ((await res.json()) as any).mentioned];
+    };
+    const assistant = { Authorization: `Bearer ${token}` };
+    const person = { Cookie: `${SESSION_COOKIE}=${session.token}` };
+    expect(await ask("GET", "/avoiding", person)).toEqual([200, ["peanut"]]);
+    expect((await ask("DELETE", "/avoiding/peanut", assistant))[0]).toBe(401);
+    expect(await ask("GET", "/avoiding", assistant)).toEqual([200, ["peanut"]]);
+    expect(await ask("DELETE", "/avoiding/peanut", person)).toEqual([200, []]);
+    await ask("DELETE", "/avoiding/soy", person);
+    expect((await viewCart(pool, id)).avoiding).toEqual(["soy"]);
   });
 
   it("answers one message at a time", async () => {

@@ -1,13 +1,13 @@
 import { Hono } from "hono";
 import { streamSSE, type SSEStreamingApi } from "hono/streaming";
 import { z } from "zod";
-import { requireUser, type UserEnv } from "../accounts/session.ts";
+import { requireSession, requireUser, type UserEnv } from "../accounts/session.ts";
 import { AttemptLimiter } from "../attempt-limiter.ts";
 import { trackOrder } from "../commerce/orders.ts";
 import { fail, readBody } from "../http.ts";
 import { GenieOffline, runTurn, type GenieDeps } from "./agent.ts";
 import { isBusy } from "./model.ts";
-import { deleteChat, loadChat } from "./chat-store.ts";
+import { deleteChat, forgetAllergen, loadChat, mentionedAllergens } from "./chat-store.ts";
 
 /** Just under the 5 minutes that Vercel allows one request. */
 const MAX_STREAM_SECONDS = 290;
@@ -70,6 +70,20 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
       await turn.reset(userId);
     }
     return c.body(null, 204);
+  });
+
+  app.get("/avoiding", user, async (c) => c.json({ mentioned: await mentionedAllergens(pool, c.get("userId")) }));
+
+  // Needs a login, not a token: an assistant must never be able to relax what the user asked to avoid.
+  app.delete("/avoiding/:allergen", requireSession(pool), async (c) => {
+    const userId = c.get("userId");
+    if (!(await turn.take(userId))) return fail(c, 409, "BUSY", "Genie is still answering your last message.");
+    try {
+      await forgetAllergen(pool, userId, c.req.param("allergen"));
+    } finally {
+      await turn.reset(userId);
+    }
+    return c.json({ mentioned: await mentionedAllergens(pool, userId) });
   });
 
   app.post("/chat", user, async (c) => {

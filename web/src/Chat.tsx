@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, chat, type Cart, type Order, type Preview, type Reply, type SavedChat, type ToolTrace, type User } from "./api.ts";
 import { DishArt, DishName } from "./Bill.tsx";
 import { Mark } from "./marks.tsx";
-import { describeRules, markFor } from "./ProfileFields.tsx";
+import { describeRules, label, markFor } from "./ProfileFields.tsx";
 import { Shelf, Start } from "./Shelf.tsx";
 import { ConfirmButton, Problem } from "./ui.tsx";
 import { ORDER_OPENING } from "../../src/genie/wording.ts";
@@ -41,12 +41,14 @@ interface Props {
   saved: SavedChat;
   user: User;
   cart: Cart | undefined;
+  /** Allergens named in this chat, on top of the profile. */
+  mentioned: string[];
   /** Something to say on the user's behalf, from a button elsewhere on the page. */
   ask: { text: string } | undefined;
   onChange: () => Promise<void>;
 }
 
-export function Chat({ saved, user, cart, ask, onChange }: Props) {
+export function Chat({ saved, user, cart, mentioned, ask, onChange }: Props) {
   const [messages, setMessages] = useState<Message[]>(saved.turns);
   const [pending, setPending] = useState(saved.pending);
   const [text, setText] = useState("");
@@ -121,6 +123,9 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
     }
   };
 
+  const forget = (allergen: string) =>
+    void api("DELETE", `/avoiding/${encodeURIComponent(allergen)}`).then(onChange, (err: Error) => setProblem(err.message));
+
   return (
     <section className="chat" aria-label="Chat with Genie">
       <div className="messages" role="log" aria-label="Conversation" aria-busy={busy} tabIndex={0}>
@@ -156,6 +161,12 @@ export function Chat({ saved, user, cart, ask, onChange }: Props) {
       </div>
       {(problem || voice.error) && <p className="error" role="alert">{problem || voice.error}</p>}
       <form className="composer" onSubmit={(e: FormEvent) => { e.preventDefault(); void send(text); }}>
+        {mentioned.length > 0 && !busy && (
+          <div className="mentioned" role="group" aria-label="Also avoiding, from this chat">
+            <p className="small">Also avoiding, from this chat:</p>
+            {mentioned.map((a) => <ConfirmButton key={a} className="link" label={`${label(a)} (remove)`} question={`Stop avoiding ${label(a)}? Only do this if it was a mistake.`} yes="Yes, stop avoiding it" onConfirm={() => forget(a)} />)}
+          </div>
+        )}
         <div className="field">
         <input ref={input} aria-label="Message to Genie" placeholder={voice.listening ? "Listening…" : "Tell Genie what you want"} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
         {voice.supported && (

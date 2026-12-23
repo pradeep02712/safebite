@@ -1,5 +1,6 @@
 import type { ModelMessage } from "ai";
 import type pg from "pg";
+import { forgetMention } from "../commerce/cart.ts";
 import type { DishSummary, SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
 import type { Limits } from "./stated.ts";
@@ -75,6 +76,22 @@ export async function saveChat(pool: pg.Pool, userId: string, chat: Chat): Promi
 
 export async function deleteChat(pool: pg.Pool, userId: string): Promise<void> {
   await pool.query("delete from chats where user_id = $1", [userId]);
+}
+
+/** What the user asked to avoid in this chat or for this cart, on top of their profile. */
+export async function mentionedAllergens(pool: pg.Pool, userId: string): Promise<string[]> {
+  const { rows } = await pool.query<{ mentioned: string[] }>(
+    `select array(select distinct a from unnest(coalesce(h.avoiding, '{}') || coalesce(c.extra_allergens, '{}')) a where not a = any(u.allergens) order by a) mentioned
+     from users u left join chats h on h.user_id = u.id left join carts c on c.user_id = u.id where u.id = $1`,
+    [userId],
+  );
+  return rows[0]?.mentioned ?? [];
+}
+
+/** Takes back one of them. The profile is not touched. */
+export async function forgetAllergen(pool: pg.Pool, userId: string, allergen: string): Promise<void> {
+  await pool.query("update chats set avoiding = array_remove(avoiding, $2) where user_id = $1", [userId, allergen]);
+  await forgetMention(pool, userId, allergen);
 }
 
 /** Recent turns in full. Older ones keep only what was said, because tool results are long and go stale. */

@@ -247,6 +247,8 @@ article { display: grid; gap: 14px; }
 .field button { flex: none; display: grid; place-items: center; min-height: 48px; }
 .field .mic { border-color: transparent; padding-inline: 14px; }
 .under { display: flex; justify-content: space-between; align-items: center; gap: 4px 16px; min-height: var(--touch); padding-top: 4px; }
+.mentioned { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding-inline: 4px; }
+.mentioned > .link { min-height: var(--touch); }
 .under > .link { flex: none; }
 
 .stages li { position: relative; padding: 5px 0 5px 28px; color: var(--soft); }
