@@ -92,6 +92,29 @@ With the example profile (vegetarian, no peanuts, Bengaluru, ₹500):
 The rules are enforced by SafeBite, so they hold whatever the assistant decides. What SafeBite cannot see is whether an outside
 assistant really asked you before confirming, so let your assistant ask before it runs `place_order`.
 
+## A real run
+
+On 23 December 2026 we ran a full order against the live server with [MCP Inspector](https://github.com/modelcontextprotocol/inspector)'s
+command line, using a token for a vegetarian user in Bengaluru with a peanut allergy. Each line starting with `$` is a tool call; the line
+after it is the answer, shortened to the fields that matter:
+
+```text
+$ add_to_cart {"dish_id":"D0010"}
+NOT_ALLOWED: Lemon Rice (Regular) contains peanut. It was not added.
+$ add_to_cart {"dish_id":"D0001"}
+{"items":["1 x Mysore Masala Dosa"],"total":343,"eta_minutes":31}
+$ place_order {"confirmation_id":"conf_made_up"}
+INVALID_CONFIRMATION: This confirmation id is not valid. Call preview_order, show the result to the user and wait for a yes.
+$ preview_order {}
+{"confirmation_id":"conf_qClqb700AA1Hy5KVFUH7Uijf","total":343,"address":"Bengaluru city centre (no address saved)","next_step":"Show this preview and ask the user to confirm. Call place_order only after a clear yes."}
+$ place_order {"confirmation_id":"<from the preview>"}
+{"order_id":"ORD-BB8352DE7CE7","status":"PLACED","total":343}
+$ track_order {}
+{"order_id":"ORD-BB8352DE7CE7","status":"PLACED","eta_minutes":31}
+```
+
+The peanut dish and a made-up confirmation id were refused, and the order was placed only with the id from the preview.
+
 ## If it does not connect
 
 | You see | Do this |
