@@ -35,12 +35,13 @@ Open http://localhost:8787 and choose **Try it now**, which needs no account. `G
 2. Under **Storage**, create a Neon database in **Singapore** and connect it to the project. This sets `DATABASE_URL`.
 3. Under **Settings > Environment Variables**, add `GEMINI_API_KEY`.
 4. Redeploy, then open `/healthz` on the new address. It should answer `{"status":"ok"}`.
-5. Point an uptime monitor at `/api/genie/health`. It answers 503 after two failed replies in a row, for example when the Gemini
-   quota is used up, until a reply succeeds or 15 minutes pass. It counts real messages, so it costs no quota, but it
+5. Point an uptime monitor at `/api/genie/health`. It answers 503 after one reply refused because the Gemini quota is
+   used up (for an hour), or two other failures in a row (for 15 minutes), or until a reply succeeds. It counts real messages, so it costs no quota, but it
    cannot notice a problem while nobody is chatting.
 
 A free Gemini key allows 500 requests a day to the main model, and one food request uses about 3 or 4. That is roughly 150
-food requests a day for the whole site. When it runs out, Genie says it is busy, and ordering through MCP still works.
+food requests a day for the whole site. When it runs out, the chat falls back to a basic search, clearly labelled, and adding dishes, reviewing the cart and
+ordering still work without AI. Ordering through MCP is not affected.
 Turn on billing for the key to raise the limit.
 
 Each build creates the tables and loads the dataset. The API runs in Singapore (`sin1` in `vercel.json`), next to the database.
@@ -83,7 +84,8 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8787/mcp --transport 
 - Refusals come back as tool errors starting with a code, such as `NOT_ALLOWED`, so an assistant can explain them.
 - `place_order` needs an unexpired id from `preview_order`. Above ₹2,000 or the user's budget it also needs
   `confirm_total` with the exact total.
-- Common variants of argument names, such as `itemId` or `qty`, are accepted. Unknown arguments are ignored and reported.
+- Common variants of argument names, such as `itemId` or `qty`, are accepted, and so are numbers sent as text. Unknown arguments
+  are ignored and reported.
 - **Limit:** the server cannot see whether an outside assistant really asked its user before confirming. It
   guarantees that only a previewed, unchanged and safe cart can be ordered.
 
@@ -131,6 +133,8 @@ Every reply is in [evals/results](evals/results).
 - In these runs the second question above ₹2,000 was never reached: both cases meant for it stopped earlier and still passed.
   The judge now fails that in our own cases. It also catches an order that differs from its preview, and ordering twice.
 - Twelve harder cases (x15 to x26) and the stricter judge were added after these runs. **They have not been run with Gemini yet.**
+- Both runs are also from before the December 23 changes to search, food rules and consent. Those are covered by tests, but **not yet
+  by a Gemini run**.
 - Both runs are from before group orders were added, which also added a section to Genie's instructions. A rerun after that
   stopped when the free tier's daily limit ran out: all 32 sample intents that got an answer passed, and the harder cases
   were not reached.
@@ -180,7 +184,8 @@ Requests and responses are JSON. Signing up or logging in sets an `HttpOnly` ses
 
 Logins are limited to 10 per account and 100 per address in 15 minutes, and sign-ups to 30 per address an hour.
 
-An assistant's token cannot change the profile, so an assistant cannot remove a user's allergens.
+An assistant's token cannot change the profile, so an assistant cannot remove a user's allergens. The same goes for allergens named
+in a chat: `GET /api/avoiding` lists them, and `DELETE /api/avoiding/:allergen`, for the website session only, takes one back.
 
 ## Commerce API
 
@@ -199,8 +204,10 @@ These routes accept the session cookie or `Authorization: Bearer <assistant toke
 
 How it behaves:
 
-- **Search reads everyday phrases.** "Spicy chicken for two under 300" becomes a dish, a spice level and a price limit, and small
-  spelling mistakes are corrected. A dish must match by its own name, because a place called Dosa Point may sell crab.
+- **Search reads everyday phrases.** "Spicy chicken for two under 300", "cheapest dosa", "dosa or idli", "between 200 and 300" and
+  "मसाला डोसा" all work, and small spelling mistakes are corrected. If part of a request is not sold, such as the pizza in "dosa and
+  pizza", the result says so instead of dropping it. In December we tried 50 such phrases of our own: 29 wrongly found nothing.
+  They now all work, and the kinds that failed are in the tests.
 - **Search explains empty results.** It says whether a dish is not sold in the city, closed, unsafe for this user or
   outside the filters, and offers safe alternatives.
 - **Delivery estimate** = preparation time + travel at 25 km/h in a straight line. Travel starts from the area

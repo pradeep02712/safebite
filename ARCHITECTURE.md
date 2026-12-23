@@ -51,6 +51,20 @@ model forgets them. The model can add restrictions but has no way to remove one.
 says something like "any price", or orders. A plain "yes" after a preview was refused for its total lifts that limit too,
 which is safe because the order is then previewed and needs another yes.
 
+**Reading too much is safer than reading too little, so the user can undo it.** "Is this gluten free?" and "no dairy issues" are not
+allergies, but "if it is not nut free, skip it" is one. Only wordings that cannot mean the opposite are ignored. When code still
+gets it wrong, the allergen is shown above the message box with a button to remove it. Only the logged-in user can press it,
+never an assistant, and it cannot touch the profile.
+
+**A diet named in chat is enforced too.** After "I am vegetarian", meat and egg are refused by code even if the profile allows them.
+"A veg biryani" describes one dish, so it changes nothing else.
+
+**An unclear reply never orders.** "Perfect" or a thumbs up may be a yes, so code shows the preview again and asks once more.
+
+**The app still works without a model.** When both models fail before saying anything, code searches for the user's own words and
+labels the answer as a basic search (`answerWithoutModel` in `src/genie/agent.ts`). It never changes the cart by itself. The
+Review button and the final yes never needed a model.
+
 **An allergy named outright always counts.** "I'm allergic to sesame" blocks every dish, because there is no sesame data. Softer
 wording such as "I don't want paneer" is a taste, so it is left to the model: treating it as a dairy allergy would hide most food.
 
