@@ -1,6 +1,6 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { APICallError, RetryError, wrapLanguageModel, type LanguageModel } from "ai";
+import { APICallError, RetryError, streamText, wrapLanguageModel, type LanguageModel } from "ai";
 
 type Model = Parameters<typeof wrapLanguageModel>[0]["model"];
 
@@ -28,6 +28,21 @@ export function withBackup(main: Model, backup: Model, startWithinMs = 10_000): 
       },
     },
   });
+}
+
+/** Asks for one word, to see whether any of the models answers. It streams, because the backups only step in for that. */
+export async function isAnswering(model: LanguageModel): Promise<boolean> {
+  try {
+    const result = streamText({ model, prompt: "Reply with OK.", maxOutputTokens: 20, maxRetries: 0, abortSignal: AbortSignal.timeout(25_000), onError: () => {} });
+    for await (const part of result.stream) {
+      if (part.type === "error") throw part.error;
+      if (part.type === "abort") throw new Error("The model took too long to answer.");
+    }
+    return true;
+  } catch (err) {
+    console.warn("genie's health check got no answer:", (err as Error).message);
+    return false;
+  }
 }
 
 /** True when all models were overloaded or out of quota, so waiting a little will help. */

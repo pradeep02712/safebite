@@ -52,13 +52,14 @@ export function parseAllergen(term: string): readonly Avoidable[] | null {
 
 /**
  * Things people usually leave out because of taste. Assistants send them as allergens as well. Everything else
- * without data, such as sesame, may be a real allergy.
+ * without data, such as sesame, may be a real allergy. A taste still blocks when someone says they are allergic to it, or
+ * has it in their profile.
  */
-const TASTE = /^(?:(?:red|green|spring|raw) )?(?:onions?|garlic|pyaa?z|lahsun|lehsun|ginger|adrak|chill?i(?:e?s)?|mirchi?|spic(?:e|es|y)|pepper|coriander|cilantro|dhaniya|tomato(?:es)?|potato(?:es)?|aloo|capsicum|sugar|salt|oil)$/;
+const TASTE = /^(?:(?:red|green|spring|raw) )?(?:onions?|garlic|pyaa?z|lahsun|lehsun|ginger|adrak|chill?i(?:e?s)?|mirchi?|spic(?:e|es|y)|pepper|coriander|cilantro|dhaniya|tomato(?:es)?|potato(?:es)?|aloo|capsicum|sugar|salt|oil|mushrooms?|brinjals?|baingan|eggplants?|aubergines?|cabbage|cauliflower|gobi|beetroots?|bhindi|okra|karela|bitter gourd)$/;
 export const isTaste = (term: string): boolean => TASTE.test(term.trim().toLowerCase().replace(/[\s_-]+/g, " "));
 
 /** Real allergens that restaurants here give no data on. Nothing can be confirmed safe for someone who names one. */
-const UNLISTED = /^(?:sesame|til|mustard|sarson|celery|lupin|sulphites?|sulfites?|corn|maize|coconut|mushrooms?|kiwi)$/;
+const UNLISTED = /^(?:sesame|til|mustard|sarson|celery|lupin|sulphites?|sulfites?|corn|maize|coconut|kiwi)$/;
 export const isUnlistedAllergen = (term: string): boolean => UNLISTED.test(term.trim().toLowerCase());
 
 /** Forms and assistants write "none" where an empty list is meant. */

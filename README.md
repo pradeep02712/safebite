@@ -39,8 +39,8 @@ Open http://localhost:8787 and choose **Try it now**, which needs no account. `G
 3. Under **Settings > Environment Variables**, add `GEMINI_API_KEY`.
 4. Redeploy, then open `/healthz` on the new address. It should answer `{"status":"ok"}`.
 5. Point an uptime monitor at `/api/genie/health`. It answers 503 after one reply refused because the Gemini quota is
-   used up (for an hour), or two other failures in a row (for 15 minutes), or until a reply succeeds. It counts real messages, so it costs no quota, but it
-   cannot notice a problem while nobody is chatting.
+   used up (for an hour), or two other failures in a row (for 15 minutes), or until a reply succeeds. When nobody has chatted for half an hour,
+   it asks the model for one word, so an outage shows before a visitor meets it. That is at most 48 small requests a day. Allow the monitor 30 seconds.
 
 A free Gemini key allows 500 requests a day to the main model, and one food request uses about 3 or 4. That is roughly 150
 food requests a day for the whole site. When it runs out, the chat falls back to a basic search, clearly labelled, and adding dishes, reviewing the cart and
@@ -306,6 +306,7 @@ How it behaves:
   pizza", the result says so instead of dropping it. In December we tried 50 such phrases of our own: 29 wrongly found nothing.
   They now all work, and the kinds that failed are in the tests. Money and time words such as "₹300 ka budget", "I only have 200", "can't spend over
   350" and "below 300 bucks" are read the same way as in the chat, and never searched for as food.
+- **A number before a dish is a quantity,** as in "order 12 chicken biryani", and is not searched for.
 - **Search leaves out what the user rules out.** "Not Chinese", "anything except dosa" and "without chicken, paneer or dosa" exclude those dishes, also from
   the alternatives. "Rated above 4", "spice level 3" and "within my budget" are limits too.
 - **Dishes within the usual budget come first,** unless the user names a price. If every match costs more, the result says so and gives the cheapest.

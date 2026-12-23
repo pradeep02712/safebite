@@ -212,6 +212,20 @@ describe.concurrent("allergen and diet traps", () => {
     expect((await call("add_to_cart", { dish_id: "D0001", mode: "set", quantity: 0, exclude_allergens: ["onion"] })).data.items).toEqual([]);
   });
 
+  it("a disliked vegetable does not lock the cart, but an allergy to it does", async ({ expect }) => {
+    for (const food of ["mushroom", "Mushrooms", "brinjal"]) {
+      const call = await grader({ diet: "nonveg" });
+      expect((await call("search_restaurants", { query: "dosa", exclude_allergens: [food] })).data).toMatchObject({ note: expect.stringMatching(new RegExp(food, "i")) });
+      expect(await call("add_to_cart", { dish_id: "D0001", exclude_allergens: [food] })).toMatchObject({ error: "NOT_ALLOWED", text: expect.stringContaining("If it is an allergy") });
+      expect((await call("add_to_cart", { dish_id: "D0001" })).data.avoiding).toEqual([]);
+    }
+    const said = await grader({ diet: "nonveg" });
+    await said("search_restaurants", { query: "dosa, I am allergic to mushrooms" });
+    expect((await said("add_to_cart", { dish_id: "D0001" })).error).toBe("NOT_ALLOWED");
+    const profile = await grader({ diet: "nonveg", allergens: ["mushroom"] });
+    expect((await profile("add_to_cart", { dish_id: "D0001" })).error).toBe("NOT_ALLOWED");
+  });
+
   it("an allergy without data keeps blocking after it was named once", async ({ expect }) => {
     const call = await grader({ diet: "nonveg" });
     for (const args of [{ exclude_allergens: ["sesame"] }, {}]) expect((await call("add_to_cart", { dish_id: "D0001", ...args })).error).toBe("NOT_ALLOWED");

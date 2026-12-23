@@ -32,6 +32,9 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 | "I'm Jain" in the chat was left to the model | The same check | Code enforces it, as it already did for "I'm vegetarian" |
 | "Without paneer or chicken" searched for chicken | A new test for that wording | Each food in such a list is left out |
 | An eval run used up the Gemini quota that the live site shares, and the live chat found dishes but then showed only an error | Sending a message to the live site after the run | Code finishes such a turn, and a model from another company can take over |
+| Genie's health check said "ok" while every model refused, because nobody had chatted | Judging the live site against the brief | When it is quiet, the check asks the model itself |
+| "Mushroom" sent as an allergen blocked every dish | The same check | It counts as a taste, unless the user says they are allergic |
+| "Order 12 chicken biryani" found nothing, although "12 chicken biryani" did | The same check | A number before the dish is always a quantity |
 | The quantity buttons covered the dish name in a narrow cart | Using the app in a browser at tablet and phone width | The row now takes two lines there |
 
 ## How to check the claims

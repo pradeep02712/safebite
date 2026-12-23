@@ -556,6 +556,33 @@ describe("chat over HTTP", () => {
     expect((await (await request())("GET", "/genie/health")).status).toBe(503);
   });
 
+  it("asks the model itself when nobody has chatted lately, but seldom", async () => {
+    const quiet = () => Promise.all(["genie-failures", "genie-quota", "genie-checked"].map((name) => new AttemptLimiter(pool, name, 1, 1).reset("all")));
+    const status = async (send: Awaited<ReturnType<typeof request>>) => (await send("GET", "/genie/health")).status;
+    await quiet();
+    const down = scriptedModel(new Error("down"), new Error("down"));
+    const broken = await request({ model: down });
+    // Together, as several monitors might ask. Only one question reaches the model.
+    await Promise.all([status(broken), status(broken), status(broken)]);
+    expect(await status(broken)).toBe(503);
+    expect(down.doStreamCalls).toHaveLength(1);
+
+    // The next check finds it working again, without waiting for a visitor.
+    await new AttemptLimiter(pool, "genie-checked", 1, 1).reset("all");
+    const up = scriptedModel({ say: "OK" });
+    const working = await request({ model: up });
+    expect([await status(working), await status(working)]).toEqual([200, 200]);
+    expect(up.doStreamCalls).toHaveLength(1);
+
+    // A real message says as much as a check, so none is spent.
+    await quiet();
+    const chatted = scriptedModel({ say: "Hello." });
+    const send = await request({ model: chatted });
+    await (await send("POST", "/chat", { message: "hi" })).text();
+    expect(await status(send)).toBe(200);
+    expect(chatted.doStreamCalls).toHaveLength(1);
+  });
+
   it("limits messages per user and per day, refuses bad input, and needs a login", async () => {
     const perUser = await request({ limiter: new AttemptLimiter(pool, "test", 1, 60) });
     await (await perUser("POST", "/chat", { message: "hi" })).text();

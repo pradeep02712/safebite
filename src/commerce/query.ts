@@ -49,7 +49,7 @@ const FILLER = new Set(
     "extra extremely super under over above below within total budget open friendly level place places restaurant restaurants low high shudh shuddh tak " +
     "hot fresh light heavy filling crispy crunchy soft creamy juicy cold warm homely authentic simple plain classic large big small plate plates bowl portion portions serving servings piece pieces " +
     "lunch dinner breakfast brunch snack snacks tonight today now evening morning night family office party main course item items option options near nearby me here around delivery delivered deliver " +
-    "one two three four five six seven eight nine ten people person persons kids rs inr rupee rupees rupaye price priced cost costing " +
+    "one two three four five six seven eight nine ten eleven twelve fifteen twenty dozen couple send people person persons kids rs inr rupee rupees rupaye price priced cost costing " +
     // Words about money and time that are left over once the amount or the minutes are read.
     "buck bucks limit cap ceiling spend spending afford only just got left max maximum tops money cash broke wallet pocket must arrive reach reaches hour hours " +
     // Hinglish
@@ -81,9 +81,12 @@ const CHEAP = /\b(?:cheap(?:est|er)?|affordable|inexpensive|economical|budget|lo
 const FAST = /\b(?:fast(?:est|er)?|quick(?:est|er|ly)?|soonest|earliest|asap|as soon as possible|jaldi)\b/g;
 /** "I'm not allergic to peanuts" names no food either. */
 const NOT_ALLERGIC = /\b(?:(?:i am|i'm|im|we are|we're)\s+)?not (?:a )?(?:allergic to \w+|coeliac|celiac)\b/g;
-const PORTIONS = /\bfor\s+\d{1,2}\b|\b\d{1,2}\s*x\b|\bx\s*\d{1,2}\b/g;
-/** "2 dosa" is two of them. A number after a name belongs to a restaurant, as in "Dosa Point 32". */
-const COUNT = /^\s*\d{1,2}\s+(?=\p{L})/u;
+const PORTIONS = /\bfor\s+\d{1,2}\b|\b\d{1,2}\s*x\b|\bx\s*\d{1,2}\b|\b\d{1,2}\s+(?=(?:plates?|portions?|servings?|pieces?|bowls?)\b)/g;
+/**
+ * "2 dosa" is two of them, and so is "order 2 dosa", because "order" is not a food. A number after a name belongs to a
+ * restaurant, as in "Dosa Point 32".
+ */
+const withoutCount = (terms: string[]) => (terms.length > 1 && /^\d{1,2}$/.test(terms[0]!) ? terms.slice(1) : terms);
 const NON_VEG = /\bnon[\s-]?veg(?:etarian)?\b/g;
 const VEG = /\b(?:pure\s+)?(?:veg(?:etarian)?|shakahari)\b/g;
 const VEGAN = /\bvegan\b/g;
@@ -160,7 +163,7 @@ export function parseQuery(query: string): ParsedQuery {
   });
 
   return {
-    wanted: text.split(SEPARATOR).map((part) => searchTerms(part.replace(COUNT, " "))).filter((terms) => terms.length > 0),
+    wanted: text.split(SEPARATOR).map((part) => withoutCount(searchTerms(part))).filter((terms) => terms.length > 0),
     together: TOGETHER.test(text),
     ...(level
       ? { ...(!/less|below|lower/.test(level.and) && { min_spice: level.at }), ...(!/\+|more|above|higher/.test(level.and) && { max_spice: level.at }) }

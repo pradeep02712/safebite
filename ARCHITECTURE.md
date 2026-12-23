@@ -78,8 +78,8 @@ wording such as "I don't want paneer" is a taste, so it is left to the model: tr
 
 **A search remembers allergens, a taste is never remembered.** We found that an assistant could search with "no peanut", then add a
 peanut dish, because only `add_to_cart` kept allergens. Now both do. The opposite also happened: "onion" sent as an allergen
-blocked every dish, and an assistant had no way to undo it. Common tastes (`isTaste` in `src/safety/allergens.ts`) are now refused
-for that one call only. The cost is that `search_restaurants` is no longer marked read-only, so some clients may ask before running it.
+blocked every dish, and an assistant had no way to undo it. Common tastes (`isTaste` in `src/safety/allergens.ts`), also disliked
+vegetables such as mushroom, are now refused for that one call only. "I'm allergic to mushrooms", or mushroom in the profile, still blocks. The cost is that `search_restaurants` is no longer marked read-only, so some clients may ask before running it.
 
 **One reader for allergies.** The chat understood "I'm allergic to peanuts", but search had a weaker reader of its own and took
 "allergic" for a dish, so its results included peanut dishes. Both now use `readAllergens` in `src/safety/stated.ts`, which also returns

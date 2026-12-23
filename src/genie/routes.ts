@@ -6,7 +6,7 @@ import { AttemptLimiter } from "../attempt-limiter.ts";
 import { trackOrder } from "../commerce/orders.ts";
 import { fail, readBody } from "../http.ts";
 import { answerWithoutModel, GenieOffline, runTurn, type GenieDeps, type GenieEvent } from "./agent.ts";
-import { isBusy, isOutOfQuota } from "./model.ts";
+import { isAnswering, isBusy, isOutOfQuota } from "./model.ts";
 import { deleteChat, forgetAllergen, loadChat, mentionedAllergens } from "./chat-store.ts";
 
 /** Just under the 5 minutes that Vercel allows one request. */
@@ -39,10 +39,7 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
    */
   const turn = new AttemptLimiter(pool, "chat-turn", 1, MAX_STREAM_SECONDS);
 
-  /**
-   * Failed answers since the last good one. Counted from real messages, because asking the model just to
-   * see if it works would use up its quota.
-   */
+  /** Failed answers since the last good one. */
   const failures = new AttemptLimiter(pool, "genie-failures", Number.MAX_SAFE_INTEGER, 15 * 60);
   /** Kept longer and counted from the first, because a used-up quota is never chance and does not recover in minutes. */
   const quota = new AttemptLimiter(pool, "genie-quota", Number.MAX_SAFE_INTEGER, 60 * 60);
@@ -51,9 +48,21 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
     const [failed, refused] = await Promise.all([failures.count("all"), quota.count("all")]);
     return failed >= 2 || refused > 0 ? "failing" : "ok";
   };
+  /**
+   * Real messages show whether the model works, but a quiet hour shows nothing. Then the health check asks the model
+   * itself, at most twice an hour for the whole site, because every question uses up quota.
+   */
+  const checked = new AttemptLimiter(pool, "genie-checked", 1, 30 * 60);
+  const worked = () => Promise.all([checked.take("all"), failures.reset("all"), quota.reset("all")]);
+  const checkIfQuiet = async () => {
+    if (!options.model || !(await checked.take("all"))) return;
+    // Every model refused, and the next check is half an hour away, so this counts for as long as a used-up quota.
+    await ((await isAnswering(options.model)) ? worked() : quota.take("all"));
+  };
   const record = (work: Promise<unknown>) => work.catch((err: Error) => console.error("could not record Genie's health:", err.message));
 
   app.get("/genie/health", async (c) => {
+    await record(checkIfQuiet());
     const genie = await health();
     return c.json({ genie }, genie === "ok" ? 200 : 503);
   });
@@ -121,7 +130,7 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
         // Keeps going if the browser disconnects, so the saved chat always matches the cart.
         const { usage } = await runTurn(options, userId, body.data, emit);
         // A plain yes is answered by code and says nothing about the model.
-        if (usage.input_tokens > 0) await record(Promise.all([failures.reset("all"), quota.reset("all")]));
+        if (usage.input_tokens > 0) await record(worked());
         await send({ type: "done", usage, ms: Math.round(performance.now() - started) } as { type: string });
       } catch (err) {
         const [error, message] =
@@ -132,7 +141,7 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
               : ["GENIE_FAILED", "Genie could not answer just now. Please try again."];
         if (error === "GENIE_BUSY") console.warn("genie is busy:", (err as Error).message);
         else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
-        if (error !== "GENIE_OFFLINE") await record((isOutOfQuota(err) ? quota : failures).take("all"));
+        if (error !== "GENIE_OFFLINE") await record(Promise.all([checked.take("all"), (isOutOfQuota(err) ? quota : failures).take("all")]));
         // An answer that broke off in the middle of its text is left as it is. If only tools ran, code finishes the turn:
         // with a preview when the cart was changed, else with a plain search.
         if (said) return void (await send({ type: "error", error, message } as { type: string }));
