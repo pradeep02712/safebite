@@ -35,6 +35,12 @@ export function isBusy(err: unknown): boolean {
   return APICallError.isInstance(cause) && (cause.statusCode === 429 || cause.statusCode === 503);
 }
 
+/** True when the daily allowance is used up, which waiting a minute will not fix. */
+export function isOutOfQuota(err: unknown): boolean {
+  const cause = RetryError.isInstance(err) ? err.lastError : err;
+  return APICallError.isInstance(cause) && cause.statusCode === 429;
+}
+
 /** Genie's model from the environment, or undefined when there is no API key. */
 export function modelFromEnv(env: NodeJS.ProcessEnv): LanguageModel | undefined {
   if (!env.GEMINI_API_KEY) return undefined;

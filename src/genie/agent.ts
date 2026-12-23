@@ -3,6 +3,7 @@ import type pg from "pg";
 import { avoidForCart } from "../commerce/cart.ts";
 import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
+import { MAX_QUERY } from "../commerce/schemas.ts";
 import { loadShopper } from "../commerce/shopper.ts";
 import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace } from "./chat-store.ts";
 import { isPlainYes, isUnclear } from "./consent.ts";
@@ -37,6 +38,8 @@ export interface TurnInput {
   message: string;
   /** Sent by the Confirm button: the preview that was on screen when it was pressed. */
   confirmation_id?: string;
+  /** Sent by the Review button: preview the cart as it is. Code does this, so it needs no model. */
+  review?: boolean;
 }
 
 export class GenieOffline extends Error {}
@@ -72,11 +75,14 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
       turn.say(wording.changedSincePreview(turn.hinglish));
       await previewAgain(turn, limits);
       messages = [{ role: "assistant", content: turn.text }];
+    } else if (input.review) {
+      await previewAgain(turn, limits);
+      messages = [{ role: "assistant", content: turn.text }];
     } else {
-      if (!deps.model) throw new GenieOffline();
       // Saved before the model runs. If it fails halfway, a later "yes" must not order the old cart, and
       // allergies and limits in this message must still count.
       await saveChat(deps.pool, userId, { ...chat, pending: null, avoiding, limits });
+      if (!deps.model) throw new GenieOffline();
       messages = await converse(turn, deps.model, {
         system: await instructions(deps.pool, userId, avoiding, limits),
         history: modelHistory(chat.turns),
@@ -92,6 +98,34 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
     };
     await saveChat(deps.pool, userId, { turns: [...chat.turns, { user: input.message, reply, messages }], pending: turn.pending, avoiding, limits: turn.order ? {} : limits });
     return { ...reply, usage: turn.usage };
+  } finally {
+    await tools.close();
+  }
+}
+
+const CHECKOUT = /^(?:please )?(?:order|review|check ?out|place|buy)(?: (?:my|the|this))?(?: (?:cart|order|it))?(?: (?:now|please))*[.!]?$/i;
+const GREETING = /^(?:hi+|hey+|hello|namaste|good (?:morning|afternoon|evening)|help)\b[\s\p{P}]*(?:genie)?[\s\p{P}]*$/iu;
+const ABOUT_AN_ORDER = /\b(?:cancel|track|status|refund|where(?: is|'s))\b/i;
+
+/**
+ * Answers without a model, for when none is available: previews the cart, or searches for the user's own words.
+ * It never changes the cart. `runTurn` has already saved the allergies and limits in the message.
+ */
+export async function answerWithoutModel(deps: GenieDeps, userId: string, message: string, emit: (event: GenieEvent) => void): Promise<Reply> {
+  const chat = await loadChat(deps.pool, userId);
+  const tools = await connectTools(deps.pool, userId, deps);
+  try {
+    const turn = new TurnState(tools, message, emit, chat.turns.at(-1)?.user);
+    if (CHECKOUT.test(message.trim())) await previewAgain(turn, chat.limits);
+    else if (ABOUT_AN_ORDER.test(message)) turn.say(wording.basicOrderHelp(turn.hinglish));
+    else if (GREETING.test(message.trim()) || isPlainYes(message) || isUnclear(message)) turn.say(wording.basicAsk(turn.hinglish));
+    else {
+      const found = await turn.call("search_restaurants", { query: message.slice(0, MAX_QUERY), ...(chat.avoiding.length > 0 && { exclude_allergens: chat.avoiding }) });
+      turn.say(found.ok ? wording.basicSearch(found.data as SearchResult, turn.hinglish) : wording.STUCK);
+    }
+    const reply: Reply = { text: turn.text, tools: turn.trace, basic: true, ...(turn.pending && { preview: turn.pending.preview }) };
+    await saveChat(deps.pool, userId, { ...chat, turns: [...chat.turns, { user: message, reply, messages: [{ role: "assistant", content: turn.text }] }], pending: turn.pending });
+    return reply;
   } finally {
     await tools.close();
   }
@@ -234,6 +268,8 @@ async function converse(turn: TurnState, model: LanguageModel, context: { system
     toolCallConcurrency: 1,
     stopWhen: [isStepCount(MAX_STEPS), () => preview !== null],
     maxOutputTokens: 2000,
+    // Each try already asks both models. More tries only keep the user waiting for a plain search.
+    maxRetries: 1,
     abortSignal: AbortSignal.timeout(TIMEOUT_MS),
     providerOptions: { google: { thinkingConfig: { thinkingLevel: "low" } } },
     onError: () => {}, // Reported once, through the stream below.

@@ -9,8 +9,11 @@ const excludeAllergens = z
   .max(20)
   .describe("Extra allergens or ingredients the user asked to avoid, on top of their profile, such as ['peanut'].");
 
+/** Long enough for a whole sentence, because assistants often pass on the user's own words. */
+export const MAX_QUERY = 300;
+
 export const searchSchema = z.strictObject({
-  query: z.string().max(100).optional().describe("Dish, cuisine or restaurant words, such as 'chicken biryani'. Also understands 'cheapest', 'fastest', 'dosa or idli' and 'between 200 and 300'."),
+  query: z.string().max(MAX_QUERY).optional().describe("Dish, cuisine or restaurant words, such as 'chicken biryani'. Also understands 'cheapest', 'fastest', 'dosa or idli' and 'between 200 and 300'."),
   cuisine: z.string().max(40).optional().describe(`One of: ${CUISINES.join(", ")}.`),
   veg_only: z.boolean().optional().describe("Only vegetarian dishes. The profile's diet always applies as well."),
   max_price: z.number().positive().optional().describe("Highest price of a single dish, in rupees."),

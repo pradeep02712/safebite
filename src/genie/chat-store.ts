@@ -34,6 +34,8 @@ export interface Reply {
   tools: ToolTrace[];
   preview?: Preview;
   order?: Order;
+  /** Written by code while no model was available. */
+  basic?: true;
 }
 
 export interface Turn {

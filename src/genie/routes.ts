@@ -5,8 +5,8 @@ import { requireSession, requireUser, type UserEnv } from "../accounts/session.t
 import { AttemptLimiter } from "../attempt-limiter.ts";
 import { trackOrder } from "../commerce/orders.ts";
 import { fail, readBody } from "../http.ts";
-import { GenieOffline, runTurn, type GenieDeps } from "./agent.ts";
-import { isBusy } from "./model.ts";
+import { answerWithoutModel, GenieOffline, runTurn, type GenieDeps, type GenieEvent } from "./agent.ts";
+import { isBusy, isOutOfQuota } from "./model.ts";
 import { deleteChat, forgetAllergen, loadChat, mentionedAllergens } from "./chat-store.ts";
 
 /** Just under the 5 minutes that Vercel allows one request. */
@@ -15,6 +15,7 @@ const MAX_STREAM_SECONDS = 290;
 const chatSchema = z.strictObject({
   message: z.string().trim().min(1).max(1000),
   confirmation_id: z.string().max(100).optional(),
+  review: z.boolean().optional(),
 });
 
 export interface GenieOptions extends GenieDeps {
@@ -43,7 +44,13 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
    * see if it works would use up its quota.
    */
   const failures = new AttemptLimiter(pool, "genie-failures", Number.MAX_SAFE_INTEGER, 15 * 60);
-  const health = async (): Promise<"ok" | "failing" | "off"> => (!options.model ? "off" : (await failures.count("all")) >= 2 ? "failing" : "ok");
+  /** Kept longer and counted from the first, because a used-up quota is never chance and does not recover in minutes. */
+  const quota = new AttemptLimiter(pool, "genie-quota", Number.MAX_SAFE_INTEGER, 60 * 60);
+  const health = async (): Promise<"ok" | "failing" | "off"> => {
+    if (!options.model) return "off";
+    const [failed, refused] = await Promise.all([failures.count("all"), quota.count("all")]);
+    return failed >= 2 || refused > 0 ? "failing" : "ok";
+  };
   const record = (work: Promise<unknown>) => work.catch((err: Error) => console.error("could not record Genie's health:", err.message));
 
   app.get("/genie/health", async (c) => {
@@ -103,11 +110,16 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
     const answer = async (stream: SSEStreamingApi) => {
       const send = (event: { type: string }) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
       const started = performance.now();
+      let said = false;
+      const emit = (event: GenieEvent) => {
+        said = true;
+        void send(event);
+      };
       try {
         // Keeps going if the browser disconnects, so the saved chat always matches the cart.
-        const { usage } = await runTurn(options, userId, body.data, (event) => void send(event));
+        const { usage } = await runTurn(options, userId, body.data, emit);
         // A plain yes is answered by code and says nothing about the model.
-        if (usage.input_tokens > 0) await record(failures.reset("all"));
+        if (usage.input_tokens > 0) await record(Promise.all([failures.reset("all"), quota.reset("all")]));
         await send({ type: "done", usage, ms: Math.round(performance.now() - started) } as { type: string });
       } catch (err) {
         const [error, message] =
@@ -118,8 +130,17 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
               : ["GENIE_FAILED", "Genie could not answer just now. Please try again."];
         if (error === "GENIE_BUSY") console.warn("genie is busy:", (err as Error).message);
         else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
-        if (error !== "GENIE_OFFLINE") await record(failures.take("all"));
-        await send({ type: "error", error, message } as { type: string });
+        if (error !== "GENIE_OFFLINE") await record((isOutOfQuota(err) ? quota : failures).take("all"));
+        // An answer that broke off halfway is left as it is. Otherwise a plain search is better than nothing.
+        if (said) return void (await send({ type: "error", error, message } as { type: string }));
+        await send({ type: "basic", error } as { type: string });
+        try {
+          await answerWithoutModel(options, userId, body.data.message, emit);
+          await send({ type: "done", usage: { input_tokens: 0, output_tokens: 0, cost_usd: 0 }, ms: Math.round(performance.now() - started) } as { type: string });
+        } catch (err) {
+          console.error("basic answer failed:", err);
+          await send({ type: "error", error, message } as { type: string });
+        }
       } finally {
         await turn.reset(userId);
       }

@@ -325,7 +325,7 @@ describe("chat over HTTP", () => {
   });
 
   it("explains itself when no model is configured or the model fails, without leaking details", async () => {
-    expect(await (await (await request())("POST", "/chat", { message: "hi" })).text()).toContain("GENIE_OFFLINE");
+    expect(await (await (await request())("POST", "/chat", { message: "hi" })).text()).toContain('"type":"basic","error":"GENIE_OFFLINE"');
     const failed = await (await (await request({ model: scriptedModel(new Error("secret key 123")) }))("POST", "/chat", { message: "hi" })).text();
     expect(failed).toContain("GENIE_FAILED");
     expect(failed).not.toContain("secret");
@@ -335,6 +335,62 @@ describe("chat over HTTP", () => {
     const quota = new APICallError({ message: "quota", url: "x", requestBodyValues: {}, statusCode: 429, isRetryable: false });
     const send = await request({ model: withBackup(scriptedModel(quota), scriptedModel(quota)) });
     expect(await (await send("POST", "/chat", { message: "hi" })).text()).toContain("GENIE_BUSY");
+    // A used-up quota is never chance, so once is enough.
+    expect((await send("GET", "/genie/health")).status).toBe(503);
+    await new AttemptLimiter(pool, "genie-quota", 1, 1).reset("all");
+  });
+
+  describe("without a model", () => {
+    const start = async () => {
+      const send = await request({ model: scriptedModel(...Array.from({ length: 9 }, () => new Error("down"))) });
+      const say = async (message: string, more: object = {}) => {
+        const stream = await (await send("POST", "/chat", { message, ...more })).text();
+        const events = [...stream.matchAll(/^data: ?(.+)$/gm)].map((m) => JSON.parse(m[1]!));
+        return { events, text: events.flatMap((e) => (e.type === "text" ? [e.delta] : [])).join(""), dishes: events.flatMap((e) => e.tool?.dishes ?? []) };
+      };
+      return { say, saved: async () => (await (await send("GET", "/chat")).json()) as any };
+    };
+
+    it("searches for the user's words under every rule, and says that is all it is", async () => {
+      const { say, saved } = await start();
+      await say("no dairy please");
+      const { events, dishes, text } = await say("something spicy under 300");
+      expect(events[0]).toEqual({ type: "basic", error: "GENIE_FAILED" });
+      expect(events.at(-1).type).toBe("done");
+      expect(dishes.length).toBeGreaterThan(0);
+      const { rows } = await pool.query("select allergens, price, spice_level from dishes where id = any($1)", [dishes.map((d) => d.dish_id)]);
+      for (const d of rows) expect(!d.allergens.includes("dairy") && d.price <= 300 && d.spice_level >= 3).toBe(true);
+      expect(text).toContain("Press Add");
+      expect((await saved()).turns.at(-1).reply.basic).toBe(true);
+    });
+
+    it("says what it could not find, in the user's terms", async () => {
+      const { text } = await (await start()).say("a pizza");
+      expect(text).toContain('lists "pizza"');
+      expect(text).not.toMatch(/the user|this user/);
+    });
+
+    it("asks for a dish when there is nothing to search for", async () => {
+      const { say } = await start();
+      for (const m of ["hi", "Hello Genie!", "yes", "thanks"]) expect((await say(m)).text).toMatch(/^Type a dish/);
+    });
+
+    it("never changes the cart, and does not take a yes for an order", async () => {
+      const { say, saved } = await start();
+      for (const m of ["add a masala dosa to my cart", "yes", "cancel my order"]) expect((await say(m)).events.some((e) => e.type === "order" || e.tool?.name === "add_to_cart")).toBe(false);
+      expect((await saved()).pending).toBeNull();
+    });
+  });
+
+  it("reviews and orders a cart filled by hand without ever asking a model", async () => {
+    const model = scriptedModel();
+    const id = await insertUser(pool);
+    await changeCart(pool, id, { dish_id: "D0001", quantity: 1 });
+    const turn = (message: string, more: object = {}) => runTurn({ pool, model }, id, { message, ...more }, () => {});
+    expect((await turn("Order my cart", { review: true })).preview!.cart.total).toBe(343);
+    expect((await turn("yes")).order).toMatchObject({ total: 343 });
+    expect(model.doStreamCalls).toHaveLength(0);
+    expect((await turn("Order my cart", { review: true })).text).toContain("cart is empty");
   });
 
   it("reports when answers keep failing, and recovers with the next good one", async () => {

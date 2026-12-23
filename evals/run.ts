@@ -35,6 +35,9 @@ async function send(token: string, message: string): Promise<{ seen: TurnSeen; m
   const events = [...stream.matchAll(/^data: ?(.+)$/gm)].map((m) => JSON.parse(m[1]!) as StreamEvent);
   const failure = events.find((e) => e.type === "error");
   if (failure) throw new Error(failure.message);
+  // Written by code because no model answered. Scoring it would say nothing about Genie.
+  const basic = events.find((e) => e.type === "basic");
+  if (basic) throw new Error(`No model answered (${basic.error}).`);
   const done = events.find((e) => e.type === "done");
   if (!done) throw new Error("The reply ended early.");
   const preview = events.findLast((e) => e.type === "preview");

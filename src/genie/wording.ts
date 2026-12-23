@@ -1,3 +1,4 @@
+import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
 
 // Everything said about money and confirmation comes from here, not from the model.
@@ -35,3 +36,24 @@ export const unclear = (hinglish: boolean): string =>
 export const notPlaced = (reason: string): string => `I could not place this order. ${reason.replace(/^[A-Z_]+: /, "")}`;
 
 export const STUCK = "I could not finish that. Could you tell me the dish or cuisine you want in a few words?";
+
+/** What a plain search found, while no model is available. It must never sound like a conversation. */
+export function basicSearch({ restaurants, no_match, note }: SearchResult, hinglish: boolean): string {
+  if (restaurants.length > 0) {
+    const found = hinglish
+      ? "Ye dishes aapke shabdon se milti hain aur aapke food rules ke hisaab se hain. Add dabaiye, phir Review order."
+      : "These match your words and fit your food rules. Press Add on one, then Review order.";
+    return note ? `${found} ${note.replace(/ Tell the user.*?(?:\.|$)/g, "")}` : found;
+  }
+  const why = no_match!.message.replace(/ Tell the user.*$/, "").replace("this user's", "your");
+  if (no_match!.alternatives.length === 0) return why;
+  return `${why} ${hinglish ? "Ye dishes aapke food rules ke hisaab se hain." : "These are other dishes that fit your food rules."}`;
+}
+
+export const basicOrderHelp = (hinglish: boolean): string =>
+  hinglish
+    ? "Apna order aap cart wale panel mein dekh ya cancel kar sakte hain."
+    : "You can follow your order, or cancel it while that is still possible, in the order panel.";
+
+export const basicAsk = (hinglish: boolean): string =>
+  hinglish ? "Dish ya cuisine ka naam likhiye, jaise \"paneer 300 ke andar\"." : 'Type a dish or cuisine, such as "paneer under 300".';
