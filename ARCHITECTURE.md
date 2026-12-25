@@ -135,8 +135,10 @@ frequent with their restaurants. That is how "my usual from Dosa Point 32" works
 
 **The app still works without a model.** When both models fail before saying anything, code searches for the user's own words and
 labels the answer as a basic search (`answerWithoutModel` in `src/genie/agent.ts`). It never changes the cart by itself. The
-Review button and the final yes never needed a model. If the models fail after changing the cart but before saying anything, code shows a preview
-of the cart, so the user sees what was changed. It still needs a yes.
+Review button and the final yes never needed a model. If the models fail after changing the cart but before saying anything, code finishes the
+turn. If the cart was empty before, it shows a preview of what was added, which still needs a yes. If the cart had food in it, code puts that food back
+(`src/genie/cart-undo.ts`), because a swap takes two changes and a model that failed between them once left an empty cart. It leaves the cart alone
+when someone else changed it meanwhile, or when a dish no longer fits the user's food rules.
 
 **An allergy named outright always counts.** "I'm allergic to sesame" blocks every dish, because there is no sesame data. Softer
 wording such as "I don't want paneer" is a taste, so it is left to the model: treating it as a dairy allergy would hide most food.

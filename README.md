@@ -257,7 +257,7 @@ npm run typecheck
 npm test
 ```
 
-There are 769 tests, covering the food rules, consent, simultaneous orders, OAuth and injected text. GitHub runs them with the type checks and build on every
+There are 773 tests, covering the food rules, consent, simultaneous orders, OAuth and injected text. GitHub runs them with the type checks and build on every
 push to `main`.
 
 **Evals** use a real model and its quota. For the first command, keep the app running in another terminal.
@@ -318,7 +318,7 @@ web/          React app and the code that drew its 3D pictures
 
 ## AI usage log
 
-[AI_USAGE.md](AI_USAGE.md) records which work was done with Claude Code, what was mine, and 26 mistakes that checks caught, with what changed
+[AI_USAGE.md](AI_USAGE.md) records which work was done with Claude Code, what was mine, and 27 mistakes that checks caught, with what changed
 after each. In the product, a language model only reads messages and picks tools. It makes no safety or payment decision.
 
 ## Known limits

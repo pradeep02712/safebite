@@ -1,11 +1,12 @@
 import { dynamicTool, isStepCount, jsonSchema, streamText, type LanguageModel, type ModelMessage, type ToolSet } from "ai";
 import type { WeatherSource } from "./weather.ts";
 import type pg from "pg";
-import { avoidForCart } from "../commerce/cart.ts";
+import { avoidForCart, type Cart } from "../commerce/cart.ts";
 import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
 import { MAX_QUERY } from "../commerce/schemas.ts";
 import { loadShopper } from "../commerce/shopper.ts";
+import { CartUndo } from "./cart-undo.ts";
 import { foundDishes, loadChat, modelHistory, saveChat, type Pending, type Reply, type ToolTrace, type Turn } from "./chat-store.ts";
 import { isPlainYes, isUnclear } from "./consent.ts";
 import { costUsd } from "./pricing.ts";
@@ -53,8 +54,8 @@ const TIMEOUT_MS = 60_000;
 /** The model is never given this tool. Only code calls it, after a plain yes to a preview. */
 const CODE_ONLY = "place_order";
 
-/** Runs one message of the conversation and saves it. */
-export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput, emit: (event: GenieEvent) => void): Promise<Reply & { usage: Usage }> {
+/** Runs one message of the conversation and saves it. When it throws, `undo` can take back what the model did to the cart. */
+export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput, emit: (event: GenieEvent) => void, undo = new CartUndo(deps.pool, userId)): Promise<Reply & { usage: Usage }> {
   const chat = await loadChat(deps.pool, userId);
   const tools = await connectTools(deps.pool, userId, deps);
   try {
@@ -91,6 +92,7 @@ export async function runTurn(deps: GenieDeps, userId: string, input: TurnInput,
         system: await instructions(deps.pool, userId, avoiding, limits, deps.weather),
         history: modelHistory(chat.turns),
         rules: { allergens: avoiding, limits },
+        undo,
       });
     }
 
@@ -116,14 +118,16 @@ const ABOUT_AN_ORDER = /\b(?:cancel|track|status|refund|where(?: is|'s))\b/i;
 /**
  * Answers without a model, for when none is available: previews the cart, or searches for the user's own words.
  * It never changes the cart. `runTurn` has already saved the allergies and limits in the message.
- * `cartChanged` means a model changed the cart in this turn and then failed, so the user must see what is in it.
+ * `left` says what a model that failed in this turn left behind: a changed cart, which the user must see, or the cart
+ * that was put back.
  */
-export async function answerWithoutModel(deps: GenieDeps, userId: string, message: string, emit: (event: GenieEvent) => void, cartChanged = false): Promise<Reply> {
+export async function answerWithoutModel(deps: GenieDeps, userId: string, message: string, emit: (event: GenieEvent) => void, left: { changed?: boolean; restored?: Cart | null } = {}): Promise<Reply> {
   const chat = await loadChat(deps.pool, userId);
   const tools = await connectTools(deps.pool, userId, deps);
   try {
     const turn = new TurnState(tools, message, emit, lastWords(chat.turns));
-    if (cartChanged) {
+    if (left.restored) turn.say(wording.basicRestored(left.restored, turn.hinglish));
+    else if (left.changed) {
       turn.say(wording.basicUnfinished(turn.hinglish));
       await previewAgain(turn, chat.limits);
     } else if (CHECKOUT.test(message.trim())) await previewAgain(turn, chat.limits);
@@ -258,7 +262,7 @@ function applyRules(name: string, args: Record<string, unknown>, { allergens, li
 }
 
 /** Lets the model use the tools until it answers, or until a preview is ready for the user. */
-async function converse(turn: TurnState, model: LanguageModel, context: { system: string; history: ModelMessage[]; rules: Rules }): Promise<ModelMessage[]> {
+async function converse(turn: TurnState, model: LanguageModel, context: { system: string; history: ModelMessage[]; rules: Rules; undo: CartUndo }): Promise<ModelMessage[]> {
   let preview: Preview | null = null;
 
   const run = async (name: string, given: Record<string, unknown>): Promise<unknown> => {
@@ -267,8 +271,12 @@ async function converse(turn: TurnState, model: LanguageModel, context: { system
     if (name === "cancel_order" && !/cancel|radd|रद्द/i.test(turn.message) && !isPlainYes(turn.message)) {
       return { refused: "The user has not asked to cancel. Ask them first." };
     }
-    if (name === "add_to_cart") preview = null;
-    const result = await turn.call(name, applyRules(name, args, context.rules));
+    const call = () => turn.call(name, applyRules(name, args, context.rules));
+    let result: ToolReply;
+    if (name === "add_to_cart") {
+      preview = null;
+      result = await context.undo.record(call);
+    } else result = await call();
     if (!result.ok) return { refused: result.data };
     if (name === "preview_order") {
       preview = result.data as Preview;

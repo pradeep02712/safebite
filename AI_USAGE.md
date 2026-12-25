@@ -39,6 +39,7 @@ I built SafeBite with Claude Code. This file records what it did, what was check
 | In the rain, Genie was told to suggest soup, chai and pakoda, which nobody here sells | Checking the hint against the dataset | It now names dishes sold in the user's city that pass their food rules |
 | Genie never passed on a warning such as "delivery is measured from the city centre", although outside assistants were told | Reading every file against the brief | The warning comes before the order |
 | The quantity buttons covered the dish name in a narrow cart | Using the app in a browser at tablet and phone width | The row now takes two lines there |
+| "Swap the paneer for something less spicy" left an empty cart when the model stopped answering halfway | Holding five conversations with the live site at once | Code puts the cart back as it was |
 
 ## How to check the claims
 

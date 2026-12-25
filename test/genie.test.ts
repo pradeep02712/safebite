@@ -528,6 +528,49 @@ describe("chat over HTTP", () => {
       expect(await (await send("POST", "/chat", { message: "yes" })).text()).toContain("event: order");
     });
 
+    describe("when the model stops halfway through changing a cart that had food in it", () => {
+      const removeDosa: [string, Record<string, unknown>] = ["add_to_cart", { dish_id: "D0001", quantity: 0, mode: "set" }];
+      const failing = async (message: string, first: Parameters<typeof scriptedModel>[0], meanwhile = async (_: string) => {}) => {
+        const down = async () => { await meanwhile(send.userId); };
+        const model = scriptedModel(first, new Error("down"), new Error("down"));
+        const answer = model.doStream.bind(model);
+        let calls = 0;
+        model.doStream = async (options) => { if (++calls === 2) await down(); return answer(options); };
+        const send = await request({ model });
+        await changeCart(pool, send.userId, { dish_id: "D0001", quantity: 2 });
+        const stream = await (await send("POST", "/chat", { message })).text();
+        const cart = (await viewCart(pool, send.userId)).items.map((i) => [i.dish_id, i.quantity]);
+        return { send, stream, cart };
+      };
+
+      it("puts the cart back, says so, and does not take a yes for an order", async () => {
+        const { send, stream, cart } = await failing("swap the dosa for something less spicy", { call: [removeDosa] });
+        expect(cart).toEqual([["D0001", 2]]);
+        expect(stream).toContain("your cart is as it was: 2 × Mysore Masala Dosa");
+        expect(stream).not.toContain("event: preview");
+        expect(((await (await send("GET", "/chat")).json()) as any).pending).toBeNull();
+        expect(await (await send("POST", "/chat", { message: "yes" })).text()).not.toContain("event: order");
+      });
+
+      it("puts it back when the model had started to answer", async () => {
+        const { stream, cart } = await failing("swap the dosa", { say: "Sure, one moment.", call: [removeDosa] });
+        expect(cart).toEqual([["D0001", 2]]);
+        expect(stream).toContain("event: error");
+      });
+
+      it("leaves the cart alone when someone else changed it meanwhile", async () => {
+        const { rows } = await pool.query("select id from dishes where restaurant_id = 'R001' and id <> 'D0001' limit 1");
+        const { cart } = await failing("swap the dosa", { call: [removeDosa] }, async (id) => void (await changeCart(pool, id, { dish_id: rows[0].id, quantity: 1 })));
+        expect(cart).toEqual([[rows[0].id, 1]]);
+      });
+
+      it("never puts back a dish that the same message ruled out", async () => {
+        const { stream, cart } = await failing("I'm allergic to sesame, take the dosa out and find something else", { call: [removeDosa] });
+        expect(cart).toEqual([]);
+        expect(stream).toContain("The cart is empty");
+      });
+    });
+
     it("says what it could not find, in the user's terms", async () => {
       const { text } = await (await start()).say("a pizza");
       expect(text).toContain('lists "pizza"');

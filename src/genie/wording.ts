@@ -1,3 +1,4 @@
+import type { Cart } from "../commerce/cart.ts";
 import type { SearchResult } from "../commerce/catalogue.ts";
 import type { Order, Preview } from "../commerce/orders.ts";
 
@@ -72,6 +73,14 @@ export const basicUnfinished = (hinglish: boolean): string =>
   hinglish
     ? "Maine cart badla, par kaam poora nahi ho paya. Haan bolne se pehle cart dekh lijiye."
     : "I changed your cart but could not finish. Check that it is what you wanted before you say yes.";
+
+/** The model failed halfway through a change, and code put the cart back. No question, so a "yes" next orders nothing. */
+export const basicRestored = (cart: Cart, hinglish: boolean): string => {
+  const items = cart.items.map((i) => `${i.quantity} × ${i.name}`).join(", ");
+  return hinglish
+    ? `Main yeh badlav poora nahi kar paya, isliye aapka cart pehle jaisa hi hai: ${items}. Ek minute baad phir se koshish kijiye, ya cart mein + aur - se badaliye.`
+    : `I could not finish that change, so your cart is as it was: ${items}. Please try again in a minute, or use + and - in the cart.`;
+};
 
 export const basicAsk = (hinglish: boolean): string =>
   hinglish ? "Dish ya cuisine ka naam likhiye, jaise \"paneer 300 ke andar\"." : 'Type a dish or cuisine, such as "paneer under 300".';

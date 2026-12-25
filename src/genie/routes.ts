@@ -5,6 +5,7 @@ import { requireSession, requireUser, type UserEnv } from "../accounts/session.t
 import { AttemptLimiter } from "../attempt-limiter.ts";
 import { trackOrder } from "../commerce/orders.ts";
 import { fail, readBody } from "../http.ts";
+import { CartUndo } from "./cart-undo.ts";
 import { answerWithoutModel, GenieOffline, runTurn, type GenieDeps, type GenieEvent } from "./agent.ts";
 import { isAnswering, isBusy, isOutOfQuota } from "./model.ts";
 import { deleteChat, forgetAllergen, loadChat, mentionedAllergens } from "./chat-store.ts";
@@ -127,15 +128,14 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
       const send = (event: { type: string }) => stream.writeSSE({ event: event.type, data: JSON.stringify(event) });
       const started = performance.now();
       let said = false;
-      let cartChanged = false;
+      const undo = new CartUndo(pool, userId);
       const emit = (event: GenieEvent) => {
         if (event.type === "text" || event.type === "order") said = true;
-        if (event.type === "tool_end" && event.tool.name === "add_to_cart" && event.tool.ok) cartChanged = true;
         void send(event);
       };
       try {
         // Keeps going if the browser disconnects, so the saved chat always matches the cart.
-        const { usage } = await runTurn(options, userId, body.data, emit);
+        const { usage } = await runTurn(options, userId, body.data, emit, undo);
         // A plain yes is answered by code and says nothing about the model.
         if (usage.input_tokens > 0) await record(worked());
         await send({ type: "done", usage, ms: Math.round(performance.now() - started) } as { type: string });
@@ -149,12 +149,17 @@ export function genieRoutes(options: GenieOptions): Hono<UserEnv> {
         if (error === "GENIE_BUSY") console.warn("genie is busy:", (err as Error).message);
         else if (error === "GENIE_FAILED") console.error("genie turn failed:", err);
         if (error !== "GENIE_OFFLINE") await record(failed(isOutOfQuota(err) ? quota : failures));
+        // First of all, and also when the answer broke off, so a dish is never lost to a swap that stopped halfway.
+        const restored = await undo.restore().catch((err: unknown) => {
+          console.error("could not put the cart back:", err);
+          return null;
+        });
         // An answer that broke off in the middle of its text is left as it is. If only tools ran, code finishes the turn:
-        // with a preview when the cart was changed, else with a plain search.
+        // by saying that the cart was put back, with a preview when it was changed, else with a plain search.
         if (said) return void (await send({ type: "error", error, message } as { type: string }));
         await send({ type: "basic", error } as { type: string });
         try {
-          await answerWithoutModel(options, userId, body.data.message, emit, cartChanged);
+          await answerWithoutModel(options, userId, body.data.message, emit, { changed: undo.changed, restored });
           await send({ type: "done", usage: { input_tokens: 0, output_tokens: 0, cost_usd: 0 }, ms: Math.round(performance.now() - started) } as { type: string });
         } catch (err) {
           console.error("basic answer failed:", err);
