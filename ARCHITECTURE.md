@@ -7,9 +7,9 @@ app. On Vercel it is one function (`api/index.ts`), and Vercel serves the web ap
 flowchart LR
   Web[Web app] -->|session cookie| Genie[Genie agent]
   Web --> API[Commerce API]
-  Ext[Claude, Inspector, any MCP client] -->|bearer token| MCP[MCP server, 8 tools]
+  Ext[Claude, Inspector, any MCP client] -->|OAuth or token| MCP[MCP server, 8 tools]
   Genie -->|MCP, in process| MCP
-  Genie <-->|text and tool calls| LLM[Gemini]
+  Genie <-->|text and tool calls| LLM[Gemini, or gpt-oss on Groq]
   API --> Core[Commerce core]
   MCP --> Core
   Core --> Policy[Safety policy]
@@ -26,8 +26,67 @@ flowchart LR
 | `src/groups` | Group orders: the invite link, friends and what each of them may do |
 | `src/genie` | The agent loop, consent, stated limits, chat history, streaming |
 | `src/accounts` | Accounts, profiles, sessions and tokens |
+| `src/oauth` | Sign-in for assistants |
+| `src/db` | Connection, migrations, the dataset and the test logins |
 | `web` | React app |
 | `evals` | Cases, an independent judge, and two runners: Genie, and a plain assistant over MCP |
+
+## Data model
+
+Everything is in Postgres. The files in `migrations/` create it and are applied in order on each deploy.
+
+```mermaid
+erDiagram
+  restaurants ||--o{ dishes : sells
+  users ||--o{ tokens : "signs in with"
+  users ||--o| carts : has
+  carts ||--o{ cart_items : holds
+  dishes ||--o{ cart_items : "is in"
+  users ||--o{ confirmations : previews
+  confirmations |o--o| orders : becomes
+  users ||--o{ orders : places
+  restaurants ||--o{ orders : receives
+  users ||--o| chats : "talks in"
+  users ||--o{ groups : hosts
+  groups ||--o{ group_friends : "is joined by"
+  group_friends |o--o{ cart_items : adds
+  oauth_clients ||--o{ oauth_codes : "is given"
+  oauth_clients ||--o{ oauth_refresh_tokens : renews
+  users ||--o{ oauth_codes : allows
+  users ||--o{ oauth_refresh_tokens : allows
+```
+
+| Table | Holds | Worth knowing |
+|---|---|---|
+| `restaurants`, `dishes` | The dataset | Descriptions are left out, because some carry instructions |
+| `users` | Login and profile: diet, allergens, city, address, budget | Trial users have no email and are deleted after 2 days |
+| `tokens` | Website sessions and assistant tokens | Only a SHA-256 hash is stored |
+| `carts`, `cart_items` | One cart per user, with allergens and limits mentioned while ordering | `friend_id` says which friend added a dish |
+| `confirmations` | Each preview: cart fingerprint, total, expiry | `order_id` is unique, so one preview gives at most one order |
+| `orders` | The dishes, prices and address as agreed | Copied, so a later menu change cannot alter an order. The status is computed from `placed_at` |
+| `chats` | The last 30 turns and the preview waiting for a yes | One conversation per user |
+| `groups`, `group_friends` | Group orders and each friend's food rules | One open group per host |
+| `oauth_clients`, `oauth_codes`, `oauth_refresh_tokens` | Assistants that sign users in | Codes and refresh tokens are stored as hashes and work once |
+| `attempts` | Rate limits | Keys are hashed, so no email or network address is kept |
+
+Every private row leads back to one user, and deleting the user deletes it. The user's id always comes from the token, never from the request.
+
+## Trade-offs
+
+The main choices and what each one costs. The reasons are under [Decisions](#decisions).
+
+| We chose | Over | What it costs |
+|---|---|---|
+| Rules and consent in code | Trusting the prompt | Some wordy agreements need one more "yes" |
+| Blocking allergens we have no data on | A warning | Someone allergic to sesame can order nothing |
+| Reading too many allergies rather than too few | Exact matching | Now and then a safe dish is hidden until the user removes the allergy |
+| Leaving restaurant descriptions out | Filtering them | Assistants cannot quote a description |
+| Status computed from the clock | A background job | Restaurants cannot really accept or delay an order |
+| Limits and locks in Postgres | Redis or memory | A few more queries for each request |
+| Genie on our own MCP tools | Calling the commerce code directly | Genie can do only what the tools allow |
+| One app on one Vercel function | Separate services | The API, the MCP server and Genie are deployed together |
+| Straight-line distance at 25 km/h | A map service | Delivery times are rough |
+| A small, fast model with two backups | One large model | Wording varies with the model that answers |
 
 ## Decisions
 
